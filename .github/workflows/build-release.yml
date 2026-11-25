@@ -1,0 +1,52 @@
+name: Build & Release FWPT Auth
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-linux-amd64:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Setup Go 1.22
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.22'
+          cache: true
+
+      - name: Tidy and verify unit tests
+        run: |
+          go mod tidy
+          go test -v -race ./...
+
+      - name: Build static Linux amd64 binary
+        run: |
+          mkdir -p dist
+          CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o dist/fwpt-auth-linux-amd64 ./cmd/fwpt-auth
+          (cd dist && sha256sum fwpt-auth-linux-amd64 > SHA256SUMS.txt)
+          ls -lh dist/
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/fwpt-auth-linux-amd64
+            dist/SHA256SUMS.txt
+          generate_release_notes: true
+
+      - name: Upload workflow artifact fallback
+        uses: actions/upload-artifact@v4
+        with:
+          name: fwpt-auth-linux-amd64
+          path: |
+            dist/fwpt-auth-linux-amd64
+            dist/SHA256SUMS.txt

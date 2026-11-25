@@ -1,0 +1,575 @@
+package server
+
+import (
+	"context"
+	"crypto/sha256"
+	"crypto/subtle"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"html/template"
+	"net/http"
+	"net/url"
+	"strings"
+	"time"
+
+	authcrypto "fwpt-auth/internal/crypto"
+	"fwpt-auth/internal/store"
+	"fwpt-auth/internal/web"
+)
+
+const (
+	ssoCookieName  = "fwpt_sso_sid"
+	csrfCookieName = "fwpt_auth_csrf"
+)
+
+type Server struct {
+	Store    *store.Store
+	Keys     *authcrypto.KeyManager
+	Issuer   string
+	LoginTpl *template.Template
+}
+
+type loginPageData struct {
+	AppName           string
+	Slogan            string
+	BrandColor        string
+	BrandGrad         string
+	AllowRegister     bool
+	FooterLinks       []store.FooterLink
+	ClientIDJSON      template.JS
+	RedirectURIJSON   template.JS
+	StateJSON         template.JS
+	CodeChallengeJSON template.JS
+	ScopeJSON         template.JS
+	CSRFTokenJSON     template.JS
+}
+
+func New(st *store.Store, km *authcrypto.KeyManager, issuer string) (*Server, error) {
+	tplBytes, err := web.Assets.ReadFile("templates/login.html")
+	if err != nil {
+		return nil, err
+	}
+	tpl, err := template.New("login.html").Parse(string(tplBytes))
+	if err != nil {
+		return nil, err
+	}
+	return &Server{
+		Store:    st,
+		Keys:     km,
+		Issuer:   strings.TrimRight(issuer, "/"),
+		LoginTpl: tpl,
+	}, nil
+}
+
+func (s *Server) Routes() http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/auth/health", s.handleHealth)
+	mux.HandleFunc("/auth/.well-known/openid-configuration", s.handleOIDCConfig)
+	mux.HandleFunc("/auth/.well-known/jwks.json", s.handleJWKS)
+	mux.HandleFunc("/auth/clients", s.handleClients)
+	mux.HandleFunc("/auth/authorize", s.handleAuthorize)
+	mux.HandleFunc("/auth/login", s.handleLogin)
+	mux.HandleFunc("/auth/register", s.handleRegister)
+	mux.HandleFunc("/auth/token", s.handleToken)
+	mux.HandleFunc("/auth/userinfo", s.handleUserInfo)
+	mux.HandleFunc("/auth/logout", s.handleLogout)
+	mux.HandleFunc("/auth/sdk/fwpt-auth-sdk.js", s.handleSDK)
+	return mux
+}
+
+func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
+	defer cancel()
+	if err := s.Store.Ping(ctx); err != nil {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]any{"status": "DOWN", "error": "db unavailable"})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"status":  "UP",
+		"service": "fwpt-auth-center",
+		"issuer":  s.Issuer,
+		"kid":     s.Keys.Kid,
+		"redis":   s.Store.HasRedis(ctx),
+	})
+}
+
+func (s *Server) handleOIDCConfig(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "public, max-age=300")
+	writeJSON(w, http.StatusOK, map[string]any{
+		"issuer":                                s.Issuer,
+		"authorization_endpoint":                s.Issuer + "/authorize",
+		"token_endpoint":                        s.Issuer + "/token",
+		"userinfo_endpoint":                     s.Issuer + "/userinfo",
+		"end_session_endpoint":                  s.Issuer + "/logout",
+		"jwks_uri":                              s.Issuer + "/.well-known/jwks.json",
+		"response_types_supported":              []string{"code"},
+		"grant_types_supported":                 []string{"authorization_code", "refresh_token"},
+		"subject_types_supported":               []string{"public"},
+		"id_token_signing_alg_values_supported": []string{"RS256"},
+		"code_challenge_methods_supported":      []string{"S256"},
+		"scopes_supported":                      []string{"openid", "profile", "email", "offline_access"},
+	})
+}
+
+func (s *Server) handleJWKS(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.Header().Set("Cache-Control", "public, max-age=300")
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(s.Keys.JWKSJSON())
+}
+
+func (s *Server) handleClients(w http.ResponseWriter, r *http.Request) {
+	list := s.Store.ListPublicClients()
+	out := make([]map[string]any, 0, len(list))
+	for _, c := range list {
+		out = append(out, map[string]any{
+			"client_id":       c.ClientID,
+			"app_name":        c.AppName,
+			"template_config": c.TemplateConfig,
+		})
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"code": 0, "clients": out})
+}
+
+func (s *Server) handleSDK(w http.ResponseWriter, r *http.Request) {
+	js, err := web.Assets.ReadFile("static/fwpt-auth-sdk.js")
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	w.Header().Set("Content-Type", "application/javascript; charset=utf-8")
+	w.Header().Set("Cache-Control", "public, max-age=3600")
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(js)
+}
+
+func (s *Server) handleAuthorize(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	clientID := strings.TrimSpace(q.Get("client_id"))
+	redirectURI := strings.TrimSpace(q.Get("redirect_uri"))
+	codeChallenge := strings.TrimSpace(q.Get("code_challenge"))
+	method := strings.TrimSpace(q.Get("code_challenge_method"))
+	state := strings.TrimSpace(q.Get("state"))
+	scope := strings.TrimSpace(q.Get("scope"))
+	prompt := strings.TrimSpace(q.Get("prompt"))
+
+	client, err := s.Store.GetClient(clientID)
+	if err != nil {
+		http.Error(w, "无效或未启用的 client_id", http.StatusBadRequest)
+		return
+	}
+	if !store.IsRedirectAllowed(client, redirectURI) {
+		http.Error(w, "redirect_uri 不在允许的回调白名单内", http.StatusBadRequest)
+		return
+	}
+	if codeChallenge == "" || !strings.EqualFold(method, "S256") {
+		http.Error(w, "必须使用 PKCE S256 (code_challenge + code_challenge_method=S256)", http.StatusBadRequest)
+		return
+	}
+	if scope == "" {
+		scope = "openid profile"
+	}
+
+	// Check existing SSO session cookie unless prompt=login
+	if prompt != "login" {
+		if ck, err := r.Cookie(ssoCookieName); err == nil && ck.Value != "" {
+			if uid, ok := s.Store.ValidateSSOSession(r.Context(), ck.Value); ok {
+				redir, cErr := s.issueRedirectWithCode(r.Context(), uid, client.ClientID, redirectURI, codeChallenge, scope, state, ck.Value)
+				if cErr == nil {
+					http.Redirect(w, r, redir, http.StatusFound)
+					return
+				}
+			}
+		}
+	}
+
+	csrfToken, err := authcrypto.RandomURLSafe(24)
+	if err != nil {
+		http.Error(w, "internal error", http.StatusInternalServerError)
+		return
+	}
+	http.SetCookie(w, &http.Cookie{
+		Name:     csrfCookieName,
+		Value:    csrfToken,
+		Path:     "/auth",
+		HttpOnly: true,
+		Secure:   isHTTPS(r),
+		SameSite: http.SameSiteLaxMode,
+		MaxAge:   1800,
+	})
+
+	data := loginPageData{
+		AppName:           client.TemplateConfig.AppName,
+		Slogan:            client.TemplateConfig.Slogan,
+		BrandColor:        nonEmpty(client.TemplateConfig.BrandColor, "#2563EB"),
+		BrandGrad:         nonEmpty(client.TemplateConfig.BrandGrad, "linear-gradient(135deg,#1D4ED8 0%,#2563EB 100%)"),
+		AllowRegister:     client.TemplateConfig.AllowRegister,
+		FooterLinks:       client.TemplateConfig.FooterLinks,
+		ClientIDJSON:      mustJS(client.ClientID),
+		RedirectURIJSON:   mustJS(redirectURI),
+		StateJSON:         mustJS(state),
+		CodeChallengeJSON: mustJS(codeChallenge),
+		ScopeJSON:         mustJS(scope),
+		CSRFTokenJSON:     mustJS(csrfToken),
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	_ = s.LoginTpl.Execute(w, data)
+}
+
+type authSubmitReq struct {
+	Account       string `json:"account"`
+	Username      string `json:"username"`
+	Password      string `json:"password"`
+	Phone         string `json:"phone"`
+	Email         string `json:"email"`
+	ClientID      string `json:"client_id"`
+	RedirectURI   string `json:"redirect_uri"`
+	State         string `json:"state"`
+	CodeChallenge string `json:"code_challenge"`
+	Scope         string `json:"scope"`
+	CSRFToken     string `json:"csrf_token"`
+}
+
+func (s *Server) validateSubmitPreconditions(r *http.Request, req *authSubmitReq) (*store.ClientApp, int, string) {
+	ck, err := r.Cookie(csrfCookieName)
+	if err != nil || req.CSRFToken == "" || subtle.ConstantTimeCompare([]byte(ck.Value), []byte(req.CSRFToken)) != 1 {
+		return nil, http.StatusForbidden, "页面会话已过期，请刷新后重试"
+	}
+	client, err := s.Store.GetClient(req.ClientID)
+	if err != nil {
+		return nil, http.StatusBadRequest, "无效的客户端标识"
+	}
+	if !store.IsRedirectAllowed(client, req.RedirectURI) {
+		return nil, http.StatusBadRequest, "未授权的回调地址"
+	}
+	if strings.TrimSpace(req.CodeChallenge) == "" {
+		return nil, http.StatusBadRequest, "缺少 PKCE code_challenge"
+	}
+	return client, 0, ""
+}
+
+func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"code": 405, "message": "method not allowed"})
+		return
+	}
+	var req authSubmitReq
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64*1024)).Decode(&req); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"code": 400, "message": "请求格式错误"})
+		return
+	}
+	client, status, errMsg := s.validateSubmitPreconditions(r, &req)
+	if status != 0 {
+		writeJSON(w, status, map[string]any{"code": status, "message": errMsg})
+		return
+	}
+
+	user, err := s.Store.AuthenticatePassword(r.Context(), req.Account, req.Password, clientIP(r))
+	if err != nil {
+		code := http.StatusUnauthorized
+		if errors.Is(err, store.ErrRateLimited) {
+			code = http.StatusTooManyRequests
+		} else if errors.Is(err, store.ErrAccountDisabled) {
+			code = http.StatusForbidden
+		}
+		writeJSON(w, code, map[string]any{"code": code, "message": err.Error()})
+		return
+	}
+
+	s.finishInteractiveAuth(w, r, user, client, &req)
+}
+
+func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"code": 405, "message": "method not allowed"})
+		return
+	}
+	var req authSubmitReq
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64*1024)).Decode(&req); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"code": 400, "message": "请求格式错误"})
+		return
+	}
+	client, status, errMsg := s.validateSubmitPreconditions(r, &req)
+	if status != 0 {
+		writeJSON(w, status, map[string]any{"code": status, "message": errMsg})
+		return
+	}
+	if !client.TemplateConfig.AllowRegister {
+		writeJSON(w, http.StatusForbidden, map[string]any{"code": 403, "message": "当前应用未开放自主注册"})
+		return
+	}
+
+	user, err := s.Store.RegisterUser(r.Context(), req.Username, req.Password, req.Phone, req.Email, req.Username, clientIP(r))
+	if err != nil {
+		code := http.StatusBadRequest
+		if errors.Is(err, store.ErrUserExists) {
+			code = http.StatusConflict
+		}
+		writeJSON(w, code, map[string]any{"code": code, "message": err.Error()})
+		return
+	}
+
+	s.finishInteractiveAuth(w, r, user, client, &req)
+}
+
+func (s *Server) finishInteractiveAuth(w http.ResponseWriter, r *http.Request, user *store.AuthUser, client *store.ClientApp, req *authSubmitReq) {
+	sid, err := s.Store.CreateSSOSession(r.Context(), user.ID, clientIP(r), r.UserAgent(), 7*24*time.Hour)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"code": 500, "message": "创建会话失败"})
+		return
+	}
+	http.SetCookie(w, &http.Cookie{
+		Name:     ssoCookieName,
+		Value:    sid,
+		Path:     "/auth",
+		HttpOnly: true,
+		Secure:   isHTTPS(r),
+		SameSite: http.SameSiteLaxMode,
+		MaxAge:   7 * 86400,
+	})
+	scope := nonEmpty(req.Scope, "openid profile")
+	redir, err := s.issueRedirectWithCode(r.Context(), user.ID, client.ClientID, req.RedirectURI, req.CodeChallenge, scope, req.State, sid)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"code": 500, "message": "签发授权码失败"})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"code": 0, "redirect_to": redir})
+}
+
+func (s *Server) issueRedirectWithCode(ctx context.Context, uid, clientID, redirectURI, challenge, scope, state, sid string) (string, error) {
+	code, err := authcrypto.RandomURLSafe(24)
+	if err != nil {
+		return "", err
+	}
+	err = s.Store.CreateAuthCode(ctx, store.AuthCodeEntry{
+		Code:          code,
+		UserID:        uid,
+		ClientID:      clientID,
+		RedirectURI:   redirectURI,
+		CodeChallenge: challenge,
+		Scope:         scope,
+		SID:           sid,
+		ExpiresAt:     time.Now().Add(120 * time.Second),
+	})
+	if err != nil {
+		return "", err
+	}
+	u, err := url.Parse(redirectURI)
+	if err != nil {
+		return "", err
+	}
+	q := u.Query()
+	q.Set("code", code)
+	if state != "" {
+		q.Set("state", state)
+	}
+	u.RawQuery = q.Encode()
+	return u.String(), nil
+}
+
+type tokenReq struct {
+	GrantType    string `json:"grant_type"`
+	Code         string `json:"code"`
+	ClientID     string `json:"client_id"`
+	RedirectURI  string `json:"redirect_uri"`
+	CodeVerifier string `json:"code_verifier"`
+	RefreshToken string `json:"refresh_token"`
+}
+
+func (s *Server) handleToken(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"error": "invalid_request"})
+		return
+	}
+	var req tokenReq
+	ct := strings.ToLower(r.Header.Get("Content-Type"))
+	if strings.Contains(ct, "application/x-www-form-urlencoded") {
+		if err := r.ParseForm(); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "invalid_request"})
+			return
+		}
+		req.GrantType = r.FormValue("grant_type")
+		req.Code = r.FormValue("code")
+		req.ClientID = r.FormValue("client_id")
+		req.RedirectURI = r.FormValue("redirect_uri")
+		req.CodeVerifier = r.FormValue("code_verifier")
+		req.RefreshToken = r.FormValue("refresh_token")
+	} else {
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64*1024)).Decode(&req); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "invalid_request"})
+			return
+		}
+	}
+
+	client, err := s.Store.GetClient(req.ClientID)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "invalid_client", "error_description": "未知或已停用的 client_id"})
+		return
+	}
+
+	switch req.GrantType {
+	case "authorization_code":
+		entry, err := s.Store.ConsumeAuthCode(r.Context(), req.Code)
+		if err != nil || entry.ClientID != client.ClientID || entry.RedirectURI != req.RedirectURI {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "invalid_grant", "error_description": "授权码无效或已过期"})
+			return
+		}
+		if !verifyPKCES256(req.CodeVerifier, entry.CodeChallenge) {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "invalid_grant", "error_description": "PKCE code_verifier 校验失败"})
+			return
+		}
+		user, err := s.Store.GetUserByID(r.Context(), entry.UserID)
+		if err != nil || user.Status != 1 {
+			writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "access_denied"})
+			return
+		}
+		s.respondWithTokens(w, r.Context(), client, user, entry.SID, "", strings.Contains(entry.Scope, "offline_access"))
+
+	case "refresh_token":
+		newRT, uid, sid, err := s.Store.RotateRefreshToken(r.Context(), req.RefreshToken, client.ClientID, time.Duration(client.RefreshTTLSec)*time.Second)
+		if err != nil {
+			status := http.StatusBadRequest
+			if errors.Is(err, store.ErrTokenCompromised) {
+				status = http.StatusUnauthorized
+			}
+			writeJSON(w, status, map[string]any{"error": "invalid_grant", "error_description": err.Error()})
+			return
+		}
+		user, err := s.Store.GetUserByID(r.Context(), uid)
+		if err != nil || user.Status != 1 {
+			writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "access_denied"})
+			return
+		}
+		s.respondWithTokens(w, r.Context(), client, user, sid, newRT, true)
+
+	default:
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "unsupported_grant_type"})
+	}
+}
+
+func (s *Server) respondWithTokens(w http.ResponseWriter, ctx context.Context, client *store.ClientApp, user *store.AuthUser, sid, preIssuedRT string, issueRT bool) {
+	jti, _ := authcrypto.RandomURLSafe(12)
+	accessTTL := time.Duration(client.AccessTTLSec) * time.Second
+	if accessTTL <= 0 {
+		accessTTL = 15 * time.Minute
+	}
+	accessTok, err := s.Keys.SignAccessToken(user.ID, client.ClientID, sid, jti, user.DisplayName, user.Email, user.Role, accessTTL)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "server_error"})
+		return
+	}
+	rt := preIssuedRT
+	if rt == "" && issueRT {
+		rt, err = s.Store.IssueRefreshToken(ctx, "", user.ID, client.ClientID, sid, time.Duration(client.RefreshTTLSec)*time.Second)
+		if err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "server_error"})
+			return
+		}
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	resp := map[string]any{
+		"token_type":   "Bearer",
+		"access_token": accessTok,
+		"expires_in":   int(accessTTL.Seconds()),
+		"user": map[string]any{
+			"sub":   user.ID,
+			"name":  user.DisplayName,
+			"email": user.Email,
+			"role":  user.Role,
+		},
+	}
+	if rt != "" {
+		resp["refresh_token"] = rt
+	}
+	writeJSON(w, http.StatusOK, resp)
+}
+
+func (s *Server) handleUserInfo(w http.ResponseWriter, r *http.Request) {
+	hdr := strings.TrimSpace(r.Header.Get("Authorization"))
+	if !strings.HasPrefix(hdr, "Bearer ") {
+		writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "invalid_token"})
+		return
+	}
+	claims, err := s.Keys.VerifyAccessToken(strings.TrimSpace(strings.TrimPrefix(hdr, "Bearer ")))
+	if err != nil {
+		writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "invalid_token"})
+		return
+	}
+	user, err := s.Store.GetUserByID(r.Context(), claims.Subject)
+	if err != nil || user.Status != 1 {
+		writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "invalid_token"})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"sub":   user.ID,
+		"name":  user.DisplayName,
+		"email": user.Email,
+		"phone": user.Phone,
+		"role":  user.Role,
+	})
+}
+
+func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
+	if ck, err := r.Cookie(ssoCookieName); err == nil && ck.Value != "" {
+		s.Store.RevokeSession(r.Context(), ck.Value)
+	}
+	http.SetCookie(w, &http.Cookie{
+		Name:     ssoCookieName,
+		Value:    "",
+		Path:     "/auth",
+		HttpOnly: true,
+		Secure:   isHTTPS(r),
+		SameSite: http.SameSiteLaxMode,
+		MaxAge:   -1,
+	})
+	postRedirect := strings.TrimSpace(r.URL.Query().Get("post_logout_redirect_uri"))
+	if postRedirect != "" && (strings.HasPrefix(postRedirect, "/") || strings.HasPrefix(postRedirect, "https://fwpt.cn/")) {
+		http.Redirect(w, r, postRedirect, http.StatusFound)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"code": 0, "message": "已安全退出全部登录会话"})
+}
+
+func verifyPKCES256(verifier, challenge string) bool {
+	if len(verifier) < 43 || len(verifier) > 128 || challenge == "" {
+		return false
+	}
+	sum := sha256.Sum256([]byte(verifier))
+	expected := base64.RawURLEncoding.EncodeToString(sum[:])
+	return subtle.ConstantTimeCompare([]byte(expected), []byte(challenge)) == 1
+}
+
+func writeJSON(w http.ResponseWriter, status int, payload any) {
+	raw, _ := json.Marshal(payload)
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(status)
+	_, _ = w.Write(raw)
+}
+
+func isHTTPS(r *http.Request) bool {
+	return r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https")
+}
+
+func clientIP(r *http.Request) string {
+	if rip := strings.TrimSpace(r.Header.Get("X-Real-IP")); rip != "" {
+		return rip
+	}
+	if xff := strings.TrimSpace(r.Header.Get("X-Forwarded-For")); xff != "" {
+		return strings.TrimSpace(strings.Split(xff, ",")[0])
+	}
+	return r.RemoteAddr
+}
+
+func nonEmpty(v, fallback string) string {
+	if strings.TrimSpace(v) != "" {
+		return v
+	}
+	return fallback
+}
+
+func mustJS(v string) template.JS {
+	b, _ := json.Marshal(v)
+	return template.JS(b)
+}

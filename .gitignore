@@ -1,0 +1,11 @@
+# Secrets, keys, and local build outputs
+.env
+.env.*
+*.pem
+*.key
+keys/
+dist/
+bin/
+/fwpt-auth
+*.exe
+*.log
