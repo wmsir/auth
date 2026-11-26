@@ -167,9 +167,12 @@ func (s *Server) handleAuthorize(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "必须使用 PKCE S256 (code_challenge + code_challenge_method=S256)", http.StatusBadRequest)
 		return
 	}
-	if scope == "" {
-		scope = "openid profile"
+	validatedScope, scopeOK := validateAndNormalizeScope(client, scope)
+	if !scopeOK {
+		http.Error(w, "请求的 scope 超出客户端允许范围", http.StatusBadRequest)
+		return
 	}
+	scope = validatedScope
 
 	// Check existing SSO session cookie unless prompt=login
 	if prompt != "login" {
@@ -247,6 +250,11 @@ func (s *Server) validateSubmitPreconditions(r *http.Request, req *authSubmitReq
 	if strings.TrimSpace(req.CodeChallenge) == "" {
 		return nil, http.StatusBadRequest, "缺少 PKCE code_challenge"
 	}
+	validatedScope, scopeOK := validateAndNormalizeScope(client, req.Scope)
+	if !scopeOK {
+		return nil, http.StatusBadRequest, "请求的 scope 超出客户端允许范围"
+	}
+	req.Scope = validatedScope
 	return client, 0, ""
 }
 
@@ -306,6 +314,8 @@ func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
 		code := http.StatusBadRequest
 		if errors.Is(err, store.ErrUserExists) {
 			code = http.StatusConflict
+		} else if errors.Is(err, store.ErrRateLimited) {
+			code = http.StatusTooManyRequests
 		}
 		writeJSON(w, code, map[string]any{"code": code, "message": err.Error()})
 		return
@@ -502,13 +512,17 @@ func (s *Server) handleUserInfo(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "invalid_token"})
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
+	resp := map[string]any{
 		"sub":   user.ID,
 		"name":  user.DisplayName,
 		"email": user.Email,
 		"phone": user.Phone,
 		"role":  user.Role,
-	})
+	}
+	if user.LegacyOneID != nil {
+		resp["legacy_oneid_id"] = *user.LegacyOneID
+	}
+	writeJSON(w, http.StatusOK, resp)
 }
 
 func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
@@ -525,11 +539,64 @@ func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
 		MaxAge:   -1,
 	})
 	postRedirect := strings.TrimSpace(r.URL.Query().Get("post_logout_redirect_uri"))
-	if postRedirect != "" && (strings.HasPrefix(postRedirect, "/") || strings.HasPrefix(postRedirect, "https://fwpt.cn/")) {
+	if isSafePostLogoutRedirect(postRedirect) {
 		http.Redirect(w, r, postRedirect, http.StatusFound)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"code": 0, "message": "已安全退出全部登录会话"})
+}
+
+func validateAndNormalizeScope(client *store.ClientApp, rawScope string) (string, bool) {
+	allowed := make(map[string]struct{}, len(client.AllowedScopes))
+	for _, sc := range client.AllowedScopes {
+		trimmed := strings.TrimSpace(sc)
+		if trimmed != "" {
+			allowed[trimmed] = struct{}{}
+		}
+	}
+	if strings.TrimSpace(rawScope) == "" {
+		var defaults []string
+		for _, cand := range []string{"openid", "profile"} {
+			if _, ok := allowed[cand]; ok {
+				defaults = append(defaults, cand)
+			}
+		}
+		if len(defaults) == 0 && len(client.AllowedScopes) > 0 {
+			defaults = append(defaults, client.AllowedScopes[0])
+		}
+		return strings.Join(defaults, " "), true
+	}
+	fields := strings.Fields(rawScope)
+	seen := make(map[string]struct{}, len(fields))
+	out := make([]string, 0, len(fields))
+	for _, f := range fields {
+		if _, ok := allowed[f]; !ok {
+			return "", false
+		}
+		if _, dup := seen[f]; !dup {
+			seen[f] = struct{}{}
+			out = append(out, f)
+		}
+	}
+	return strings.Join(out, " "), true
+}
+
+func isSafePostLogoutRedirect(raw string) bool {
+	if raw == "" || strings.ContainsAny(raw, "\r\n\x00\\") {
+		return false
+	}
+	if strings.HasPrefix(raw, "/") {
+		if len(raw) > 1 && raw[1] == '/' {
+			return false
+		}
+		u, err := url.Parse(raw)
+		return err == nil && u.Scheme == "" && u.Host == ""
+	}
+	if strings.HasPrefix(raw, "https://fwpt.cn/") {
+		u, err := url.Parse(raw)
+		return err == nil && u.Scheme == "https" && strings.EqualFold(u.Host, "fwpt.cn") && u.User == nil
+	}
+	return false
 }
 
 func verifyPKCES256(verifier, challenge string) bool {

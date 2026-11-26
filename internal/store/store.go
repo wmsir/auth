@@ -61,6 +61,7 @@ type ClientApp struct {
 
 type AuthUser struct {
 	ID          string
+	LegacyOneID *int64
 	DisplayName string
 	Email       string
 	Phone       string
@@ -499,6 +500,13 @@ func (s *Store) checkAndBumpFailure(key string, clear bool) error {
 		delete(s.memFailCnt, key)
 		return nil
 	}
+	if len(s.memFailCnt) > 1000 {
+		for k, v := range s.memFailCnt {
+			if !v.untilAt.IsZero() && v.untilAt.Before(now) {
+				delete(s.memFailCnt, k)
+			}
+		}
+	}
 	cur := s.memFailCnt[key]
 	if !cur.untilAt.IsZero() && cur.untilAt.After(now) {
 		return ErrRateLimited
@@ -603,6 +611,11 @@ func (s *Store) RegisterUser(ctx context.Context, username, rawPassword, phone, 
 	if len(uname) < 3 || len(rawPassword) < 6 {
 		return nil, errors.New("用户名至少3位且密码不少于6位")
 	}
+	if strings.TrimSpace(ip) != "" {
+		if err := s.checkAndBumpFailure("reg:ip:"+strings.TrimSpace(ip), false); err != nil {
+			return nil, err
+		}
+	}
 	hash, err := authcrypto.HashArgon2id(rawPassword)
 	if err != nil {
 		return nil, err
@@ -632,7 +645,7 @@ func (s *Store) RegisterUser(ctx context.Context, username, rawPassword, phone, 
 	}
 	if ph != "" {
 		if _, err := tx.ExecContext(ctx,
-			`INSERT INTO auth_credential (user_id, cred_type, identifier, secret_hash, legacy_alg, verified) VALUES (?, 'PHONE', ?, ?, 'ARGON2ID', 1)`,
+			`INSERT INTO auth_credential (user_id, cred_type, identifier, secret_hash, legacy_alg, verified) VALUES (?, 'PHONE', ?, ?, 'ARGON2ID', 0)`,
 			uid, ph, hash,
 		); err != nil {
 			if strings.Contains(err.Error(), "Duplicate") {
@@ -643,7 +656,7 @@ func (s *Store) RegisterUser(ctx context.Context, username, rawPassword, phone, 
 	}
 	if em != "" {
 		if _, err := tx.ExecContext(ctx,
-			`INSERT INTO auth_credential (user_id, cred_type, identifier, secret_hash, legacy_alg, verified) VALUES (?, 'EMAIL', ?, ?, 'ARGON2ID', 1)`,
+			`INSERT INTO auth_credential (user_id, cred_type, identifier, secret_hash, legacy_alg, verified) VALUES (?, 'EMAIL', ?, ?, 'ARGON2ID', 0)`,
 			uid, em, hash,
 		); err != nil {
 			if strings.Contains(err.Error(), "Duplicate") {
@@ -662,12 +675,17 @@ func (s *Store) RegisterUser(ctx context.Context, username, rawPassword, phone, 
 
 func (s *Store) GetUserByID(ctx context.Context, uid string) (*AuthUser, error) {
 	var u AuthUser
+	var legacyID sql.NullInt64
 	err := s.db.QueryRowContext(ctx,
-		`SELECT id, display_name, COALESCE(email, ''), COALESCE(phone, ''), role_code, status FROM auth_user WHERE id = ?`,
+		`SELECT id, legacy_oneid_id, display_name, COALESCE(email, ''), COALESCE(phone, ''), role_code, status FROM auth_user WHERE id = ?`,
 		uid,
-	).Scan(&u.ID, &u.DisplayName, &u.Email, &u.Phone, &u.Role, &u.Status)
+	).Scan(&u.ID, &legacyID, &u.DisplayName, &u.Email, &u.Phone, &u.Role, &u.Status)
 	if err != nil {
 		return nil, err
+	}
+	if legacyID.Valid {
+		v := legacyID.Int64
+		u.LegacyOneID = &v
 	}
 	return &u, nil
 }
@@ -699,16 +717,28 @@ func (s *Store) ValidateSSOSession(ctx context.Context, sid string) (string, boo
 	}
 	if s.rdb != nil {
 		if uid, err := s.rdb.Get(ctx, "auth:sso:"+sid).Result(); err == nil && uid != "" {
+			var userStatus int
+			uErr := s.db.QueryRowContext(ctx, `SELECT status FROM auth_user WHERE id = ?`, uid).Scan(&userStatus)
+			if uErr != nil || userStatus != 1 {
+				s.RevokeSession(ctx, sid)
+				return "", false
+			}
 			return uid, true
 		}
 	}
 	var uid string
-	var revoked int
+	var revoked, userStatus int
 	var exp time.Time
 	err := s.db.QueryRowContext(ctx,
-		`SELECT user_id, revoked, expires_at FROM auth_session WHERE sid = ?`, sid,
-	).Scan(&uid, &revoked, &exp)
-	if err != nil || revoked != 0 || time.Now().After(exp) {
+		`SELECT s.user_id, s.revoked, s.expires_at, u.status
+		 FROM auth_session s
+		 JOIN auth_user u ON u.id = s.user_id
+		 WHERE s.sid = ?`, sid,
+	).Scan(&uid, &revoked, &exp, &userStatus)
+	if err != nil || revoked != 0 || userStatus != 1 || time.Now().After(exp) {
+		if err == nil && userStatus != 1 {
+			s.RevokeSession(ctx, sid)
+		}
 		return "", false
 	}
 	if s.rdb != nil {
@@ -821,6 +851,8 @@ func (s *Store) RotateRefreshToken(ctx context.Context, rawToken, clientID strin
 	aff, _ := res.RowsAffected()
 	if aff == 0 {
 		_, _ = s.db.ExecContext(ctx, `UPDATE auth_refresh_token SET revoked = 1 WHERE family_id = ?`, famID)
+		s.RevokeSession(ctx, dbSID)
+		s.RecordAudit(ctx, dbUID, clientID, "RT_REPLAY_DETECTED", "", "BLOCKED", "race family="+famID)
 		return "", "", "", ErrTokenCompromised
 	}
 

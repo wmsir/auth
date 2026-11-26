@@ -21,6 +21,17 @@ const (
 	argonKeyLen  uint32 = 32
 )
 
+// Bound concurrent Argon2id derivations (2 * 32 MiB = 64 MiB peak) to prevent OOM in 128m containers.
+var argonSem = make(chan struct{}, 2)
+
+func acquireArgonSlot() {
+	argonSem <- struct{}{}
+}
+
+func releaseArgonSlot() {
+	<-argonSem
+}
+
 var sm3IV = [8]uint32{
 	0x7380166f, 0x4914b2b9, 0x172442d7, 0xda8a0600,
 	0xa96f30bc, 0x163138aa, 0xe38dee4d, 0xb0fb0e4e,
@@ -107,7 +118,9 @@ func HashArgon2id(password string) (string, error) {
 	if _, err := rand.Read(salt); err != nil {
 		return "", err
 	}
+	acquireArgonSlot()
 	sum := argon2.IDKey([]byte(password), salt, argonTime, argonMemory, argonThreads, argonKeyLen)
+	releaseArgonSlot()
 	return fmt.Sprintf("$argon2id$v=%d$m=%d,t=%d,p=%d$%s$%s",
 		argon2.Version, argonMemory, argonTime, argonThreads,
 		base64.RawStdEncoding.EncodeToString(salt),
@@ -136,7 +149,9 @@ func verifyArgon2id(password, encoded string) bool {
 	if err != nil || len(expected) == 0 {
 		return false
 	}
+	acquireArgonSlot()
 	actual := argon2.IDKey([]byte(password), salt, t, mem, threads, uint32(len(expected)))
+	releaseArgonSlot()
 	return subtle.ConstantTimeCompare(actual, expected) == 1
 }
 
