@@ -253,8 +253,9 @@ func (s *Store) ensureSchema() error {
 	return nil
 }
 
-func (s *Store) seedPresetClients() error {
-	presets := []ClientApp{
+// PresetClients returns the built-in FWPT client applications seeded on startup.
+func PresetClients() []ClientApp {
+	return []ClientApp{
 		{
 			ClientID:      "fwpt-portal",
 			AppName:       "FWPT 数字工作台",
@@ -393,7 +394,50 @@ func (s *Store) seedPresetClients() error {
 				FooterLinks: []FooterLink{{Label: "桌游指南", Href: "/party-game/guide"}},
 			},
 		},
+		{
+			ClientID: "sanguo-td",
+			AppName:  "烽火三国：阵防奇谋",
+			RedirectURIs: []string{
+				"https://wmsir.github.io/sanguo-td/",
+				"https://wmsir.github.io/sanguo-td/index.html",
+				"https://wmsir.github.io/sanguo-td/mobile.html",
+				"https://fwpt.cn/sanguo-td/",
+				"https://fwpt.cn/sanguo-td/index.html",
+				"https://fwpt.cn/sanguo-td/mobile.html",
+				"https://fwpt.cn/sanguo-td/callback",
+				"http://localhost:*/",
+				"http://localhost:*/index.html",
+				"http://localhost:*/mobile.html",
+				"http://127.0.0.1:*/",
+				"http://127.0.0.1:*/index.html",
+				"http://127.0.0.1:*/mobile.html",
+				"tauri://localhost/",
+				"http://tauri.localhost/",
+				"https://localhost/",
+			},
+			AllowedScopes: []string{"openid", "profile", "email", "offline_access"},
+			AccessTTLSec:  900,
+			RefreshTTLSec: 2592000,
+			Enabled:       true,
+			TemplateConfig: TemplateConfig{
+				AppName:       "烽火三国：阵防奇谋",
+				Slogan:        "写实2.5D三国塔防 · 全平台账号云端通行",
+				BrandColor:    "#B91C1C",
+				BrandGrad:     "linear-gradient(135deg,#7F1D1D 0%,#B91C1C 52%,#D97706 100%)",
+				IconKey:       "gamepad",
+				AuthMethods:   []string{"password", "phone_code", "email_code"},
+				AllowRegister: true,
+				FooterLinks: []FooterLink{
+					{Label: "PC网页版", Href: "https://wmsir.github.io/sanguo-td/"},
+					{Label: "手机触屏版", Href: "https://wmsir.github.io/sanguo-td/mobile.html"},
+				},
+			},
+		},
 	}
+}
+
+func (s *Store) seedPresetClients() error {
+	presets := PresetClients()
 
 	for _, c := range presets {
 		ruJSON, _ := json.Marshal(c.RedirectURIs)
@@ -481,6 +525,9 @@ func IsRedirectAllowed(client *ClientApp, rawURI string) bool {
 		if strings.Contains(pat, ":*/") {
 			pu, perr := url.Parse(strings.Replace(pat, ":*", "", 1))
 			if perr == nil &&
+				u.User == nil &&
+				u.RawQuery == "" &&
+				u.Fragment == "" &&
 				strings.EqualFold(u.Scheme, pu.Scheme) &&
 				(u.Hostname() == "127.0.0.1" || u.Hostname() == "localhost") &&
 				u.Hostname() == pu.Hostname() &&

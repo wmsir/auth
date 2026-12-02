@@ -10,6 +10,8 @@ import (
 	"html/template"
 	"net/http"
 	"net/url"
+	"os"
+	"strconv"
 	"strings"
 	"time"
 
@@ -75,7 +77,86 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("/auth/userinfo", s.handleUserInfo)
 	mux.HandleFunc("/auth/logout", s.handleLogout)
 	mux.HandleFunc("/auth/sdk/fwpt-auth-sdk.js", s.handleSDK)
-	return mux
+	return withCORS(mux)
+}
+
+func isCORSRoute(path string) bool {
+	switch path {
+	case "/auth/token", "/auth/userinfo", "/auth/health", "/auth/clients":
+		return true
+	}
+	return strings.HasPrefix(path, "/auth/.well-known/")
+}
+
+func isAllowedCORSOrigin(origin string) bool {
+	origin = strings.TrimSpace(origin)
+	if origin == "" || strings.ContainsAny(origin, "\r\n\x00\\") {
+		return false
+	}
+	u, err := url.Parse(origin)
+	if err != nil || u.Scheme == "" || u.Host == "" || u.User != nil || u.Path != "" || u.RawQuery != "" || u.Fragment != "" {
+		return false
+	}
+
+	// Default trusted cross-origin allowlist
+	switch strings.ToLower(origin) {
+	case "https://wmsir.github.io",
+		"https://fwpt.cn",
+		"tauri://localhost",
+		"http://tauri.localhost",
+		"https://localhost":
+		return true
+	}
+
+	// Local loopback development/desktop origins: http://localhost:<port> / http://127.0.0.1:<port>
+	if strings.EqualFold(u.Scheme, "http") {
+		host := strings.ToLower(u.Hostname())
+		if host == "localhost" || host == "127.0.0.1" {
+			portStr := u.Port()
+			if portStr == "" {
+				return true
+			}
+			if port, perr := strconv.Atoi(portStr); perr == nil && port >= 1 && port <= 65535 {
+				return true
+			}
+		}
+	}
+
+	// Optional operator-configured extra origins via AUTH_CORS_ORIGINS (comma-separated)
+	if extra := strings.TrimSpace(os.Getenv("AUTH_CORS_ORIGINS")); extra != "" {
+		for _, part := range strings.Split(extra, ",") {
+			cand := strings.TrimRight(strings.TrimSpace(part), "/")
+			if cand != "" && strings.EqualFold(origin, cand) {
+				return true
+			}
+		}
+	}
+
+	return false
+}
+
+func withCORS(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if isCORSRoute(r.URL.Path) {
+			origin := strings.TrimSpace(r.Header.Get("Origin"))
+			if origin != "" && isAllowedCORSOrigin(origin) {
+				w.Header().Set("Access-Control-Allow-Origin", origin)
+				w.Header().Add("Vary", "Origin")
+				w.Header().Set("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+				w.Header().Set("Access-Control-Allow-Headers", "Authorization, Content-Type")
+				w.Header().Set("Access-Control-Max-Age", "600")
+				if r.Method == http.MethodOptions {
+					w.WriteHeader(http.StatusNoContent)
+					return
+				}
+			} else if r.Method == http.MethodOptions {
+				w.Header().Add("Vary", "Origin")
+				w.WriteHeader(http.StatusNoContent)
+				return
+			}
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
@@ -592,9 +673,15 @@ func isSafePostLogoutRedirect(raw string) bool {
 		u, err := url.Parse(raw)
 		return err == nil && u.Scheme == "" && u.Host == ""
 	}
-	if strings.HasPrefix(raw, "https://fwpt.cn/") {
-		u, err := url.Parse(raw)
-		return err == nil && u.Scheme == "https" && strings.EqualFold(u.Host, "fwpt.cn") && u.User == nil
+	u, err := url.Parse(raw)
+	if err != nil || u.Scheme != "https" || u.User != nil || strings.Contains(u.Path, "..") {
+		return false
+	}
+	if strings.EqualFold(u.Host, "fwpt.cn") && strings.HasPrefix(u.Path, "/") {
+		return true
+	}
+	if strings.EqualFold(u.Host, "wmsir.github.io") && strings.HasPrefix(u.Path, "/sanguo-td/") {
+		return true
 	}
 	return false
 }
