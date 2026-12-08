@@ -88,3 +88,60 @@ func TestIsRedirectAllowed_SanguoTD(t *testing.T) {
 		t.Errorf("expected nil client to reject all URIs")
 	}
 }
+
+func TestPinShotDesktopPresetClientMetadata(t *testing.T) {
+	c := findPresetClient(t, "pinshot-desktop")
+	if !c.Enabled {
+		t.Fatalf("expected pinshot-desktop to be enabled")
+	}
+	if c.AppName != "瞬贴 PinShot" {
+		t.Fatalf("unexpected AppName: %q", c.AppName)
+	}
+	if c.AccessTTLSec != 900 || c.RefreshTTLSec != 2592000 {
+		t.Fatalf("unexpected TTLs: access=%d refresh=%d", c.AccessTTLSec, c.RefreshTTLSec)
+	}
+	if !c.TemplateConfig.AllowRegister {
+		t.Fatalf("expected AllowRegister=true")
+	}
+	if c.TemplateConfig.BrandColor != "#0850E0" || c.TemplateConfig.IconKey != "pinshot" {
+		t.Fatalf("unexpected template branding: %+v", c.TemplateConfig)
+	}
+	if len(c.TemplateConfig.FooterLinks) != 1 || c.TemplateConfig.FooterLinks[0].Href != "/pinshot.html" {
+		t.Fatalf("unexpected footer links: %+v", c.TemplateConfig.FooterLinks)
+	}
+}
+
+func TestIsRedirectAllowed_PinShotDesktop(t *testing.T) {
+	c := findPresetClient(t, "pinshot-desktop")
+
+	allowed := []string{
+		"http://127.0.0.1:54321/callback",
+		"http://localhost:54321/callback",
+		"pinshot://auth/callback",
+		"https://fwpt.cn/pinshot.html",
+		"https://fwpt.cn/pinshot/callback",
+	}
+	for _, uri := range allowed {
+		if !IsRedirectAllowed(c, uri) {
+			t.Errorf("expected redirect URI to be allowed: %q", uri)
+		}
+	}
+
+	rejected := []string{
+		"",
+		"   ",
+		"https://evil.example/pinshot.html",
+		"http://fwpt.cn/pinshot.html",
+		"http://127.0.0.1:54321/evil",
+		"http://localhost.evil.com:54321/callback",
+		"http://user@127.0.0.1:54321/callback",
+		"http://127.0.0.1:54321/callback?next=https://evil.example",
+		"http://127.0.0.1:54321/callback#frag",
+		"javascript:alert(1)",
+	}
+	for _, uri := range rejected {
+		if IsRedirectAllowed(c, uri) {
+			t.Errorf("expected redirect URI to be rejected: %q", uri)
+		}
+	}
+}

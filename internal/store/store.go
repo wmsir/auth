@@ -302,6 +302,21 @@ func PresetClients() []ClientApp {
 			},
 		},
 		{
+			ClientID:      "pinshot-desktop",
+			AppName:       "瞬贴 PinShot",
+			RedirectURIs:  []string{"http://127.0.0.1:*/callback", "http://localhost:*/callback", "pinshot://auth/callback", "https://fwpt.cn/pinshot.html", "https://fwpt.cn/pinshot/callback"},
+			AllowedScopes: []string{"openid", "profile", "email", "offline_access"},
+			AccessTTLSec:  900,
+			RefreshTTLSec: 2592000,
+			Enabled:       true,
+			TemplateConfig: TemplateConfig{
+				AppName: "瞬贴 PinShot", Slogan: "跨平台原生截图、贴图、录屏与多端授权同步",
+				BrandColor: "#0850E0", BrandGrad: "linear-gradient(135deg,#0850E0 0%,#2563EB 55%,#38BDF8 100%)",
+				IconKey: "pinshot", AuthMethods: []string{"password", "email_code", "phone_code"}, AllowRegister: true,
+				FooterLinks: []FooterLink{{Label: "瞬贴官网与购买", Href: "/pinshot.html"}},
+			},
+		},
+		{
 			ClientID:      "seahorse-web",
 			AppName:       "海马智慧门店",
 			RedirectURIs:  []string{"https://fwpt.cn/seahorse/callback", "https://fwpt.cn/seahorse/", "http://localhost:*/callback"},
