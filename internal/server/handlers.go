@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -35,8 +36,8 @@ type Server struct {
 type loginPageData struct {
 	AppName           string
 	Slogan            string
-	BrandColor        string
-	BrandGrad         string
+	BrandColor        template.CSS
+	BrandGrad         template.CSS
 	AllowRegister     bool
 	FooterLinks       []store.FooterLink
 	ClientIDJSON      template.JS
@@ -286,8 +287,8 @@ func (s *Server) handleAuthorize(w http.ResponseWriter, r *http.Request) {
 	data := loginPageData{
 		AppName:           client.TemplateConfig.AppName,
 		Slogan:            client.TemplateConfig.Slogan,
-		BrandColor:        nonEmpty(client.TemplateConfig.BrandColor, "#2563EB"),
-		BrandGrad:         nonEmpty(client.TemplateConfig.BrandGrad, "linear-gradient(135deg,#1D4ED8 0%,#2563EB 100%)"),
+		BrandColor:        safeCSSColor(client.TemplateConfig.BrandColor, "#1D5CE0"),
+		BrandGrad:         safeCSSGradient(client.TemplateConfig.BrandGrad, "linear-gradient(135deg,#1747B8 0%,#1D5CE0 55%,#2563EB 100%)"),
 		AllowRegister:     client.TemplateConfig.AllowRegister,
 		FooterLinks:       client.TemplateConfig.FooterLinks,
 		ClientIDJSON:      mustJS(client.ClientID),
@@ -726,4 +727,29 @@ func nonEmpty(v, fallback string) string {
 func mustJS(v string) template.JS {
 	b, _ := json.Marshal(v)
 	return template.JS(b)
+}
+
+var (
+	reSafeHexColor = regexp.MustCompile(`^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$`)
+	reSafeGrad     = regexp.MustCompile(`^(?:linear|radial)-gradient\(\s*[0-9a-zA-Z#(),.%\s+-]+\)$`)
+)
+
+func safeCSSColor(raw, fallback string) template.CSS {
+	v := strings.TrimSpace(raw)
+	if reSafeHexColor.MatchString(v) {
+		return template.CSS(v)
+	}
+	return template.CSS(fallback)
+}
+
+func safeCSSGradient(raw, fallback string) template.CSS {
+	v := strings.TrimSpace(raw)
+	low := strings.ToLower(v)
+	if reSafeGrad.MatchString(v) &&
+		!strings.Contains(low, "url(") &&
+		!strings.Contains(low, "expression(") &&
+		!strings.ContainsAny(v, ";{}<>\"'\\") {
+		return template.CSS(v)
+	}
+	return template.CSS(fallback)
 }

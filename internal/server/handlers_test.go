@@ -1,6 +1,7 @@
 package server
 
 import (
+	"bytes"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -179,5 +180,45 @@ func TestIsSafePostLogoutRedirect(t *testing.T) {
 		if isSafePostLogoutRedirect(raw) {
 			t.Errorf("expected post-logout redirect to be rejected: %q", raw)
 		}
+	}
+}
+
+func TestLoginTemplate_RendersSafeCSSWithoutZgotmplZ(t *testing.T) {
+	srv, err := New(nil, nil, "https://fwpt.cn/auth")
+	if err != nil {
+		t.Fatalf("New server failed: %v", err)
+	}
+
+	var buf bytes.Buffer
+	data := loginPageData{
+		AppName:           "瞬贴 PinShot",
+		Slogan:            "跨平台原生截图、贴图、录屏与多端授权同步",
+		BrandColor:        safeCSSColor("#0850E0", "#1D5CE0"),
+		BrandGrad:         safeCSSGradient("linear-gradient(135deg,#0850E0 0%,#2563EB 55%,#38BDF8 100%)", "linear-gradient(135deg,#1747B8 0%,#1D5CE0 100%)"),
+		AllowRegister:     true,
+		ClientIDJSON:      mustJS("pinshot-desktop"),
+		RedirectURIJSON:   mustJS("http://127.0.0.1:54321/callback"),
+		StateJSON:         mustJS("nonce123"),
+		CodeChallengeJSON: mustJS("challenge123"),
+		ScopeJSON:         mustJS("openid profile email offline_access"),
+		CSRFTokenJSON:     mustJS("csrf123"),
+	}
+	if err := srv.LoginTpl.Execute(&buf, data); err != nil {
+		t.Fatalf("execute login template failed: %v", err)
+	}
+	html := buf.String()
+	if strings.Contains(html, "ZgotmplZ") {
+		t.Fatalf("rendered login.html must never contain ZgotmplZ:\n%s", html)
+	}
+	if !strings.Contains(html, "--grad: linear-gradient(135deg,#0850E0 0%,#2563EB 55%,#38BDF8 100%);") {
+		t.Fatalf("expected valid --grad CSS variable in rendered login.html")
+	}
+
+	// Untrusted / injected CSS must safely fall back
+	if got := string(safeCSSColor("red; background:url(javascript:alert(1))", "#1D5CE0")); got != "#1D5CE0" {
+		t.Fatalf("expected malicious BrandColor fallback, got %q", got)
+	}
+	if got := string(safeCSSGradient("linear-gradient(red, url(https://evil.example/x))", "linear-gradient(135deg,#1747B8 0%,#1D5CE0 100%)")); got != "linear-gradient(135deg,#1747B8 0%,#1D5CE0 100%)" {
+		t.Fatalf("expected malicious BrandGrad fallback, got %q", got)
 	}
 }
