@@ -145,3 +145,33 @@ func TestIsRedirectAllowed_PinShotDesktop(t *testing.T) {
 		}
 	}
 }
+
+func TestNewDesktopAndAppPresetClients(t *testing.T) {
+	expected := []struct {
+		id         string
+		sampleURI  string
+		allowReg   bool
+	}{
+		{"ultrawall-desktop", "http://127.0.0.1:41234/callback", true},
+		{"arcshell-desktop", "http://127.0.0.1:41234/callback", true},
+		{"cleardiff-desktop", "http://127.0.0.1:41234/callback", true},
+		{"pinshot-harmonyos", "pinshot://auth/callback", true},
+		{"pacer-ide", "pacergrip://auth/callback", false},
+		{"arrowchime-app", "https://fwpt.cn/arrowchime/callback", true},
+	}
+	for _, tc := range expected {
+		c := findPresetClient(t, tc.id)
+		if !c.Enabled {
+			t.Errorf("expected %s enabled", tc.id)
+		}
+		if c.TemplateConfig.AllowRegister != tc.allowReg {
+			t.Errorf("client %s AllowRegister=%v, want %v", tc.id, c.TemplateConfig.AllowRegister, tc.allowReg)
+		}
+		if !IsRedirectAllowed(c, tc.sampleURI) {
+			t.Errorf("client %s should allow %s", tc.id, tc.sampleURI)
+		}
+		if IsRedirectAllowed(c, "https://evil.example/callback") {
+			t.Errorf("client %s must reject evil origin", tc.id)
+		}
+	}
+}

@@ -26,6 +26,9 @@ func TestWithCORS_AllowedOriginsAndPreflight(t *testing.T) {
 	corsPaths := []string{
 		"/auth/token",
 		"/auth/userinfo",
+		"/auth/profile",
+		"/auth/change-password",
+		"/auth/delete-account",
 		"/auth/health",
 		"/auth/clients",
 		"/auth/.well-known/openid-configuration",

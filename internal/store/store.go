@@ -410,6 +410,96 @@ func PresetClients() []ClientApp {
 			},
 		},
 		{
+			ClientID:      "ultrawall-desktop",
+			AppName:       "极境超壁 UltraWall",
+			RedirectURIs:  []string{"http://127.0.0.1:*/callback", "http://localhost:*/callback", "ultrawall://auth/callback", "tauri://localhost/", "http://tauri.localhost/", "https://fwpt.cn/ultrawall.html", "https://fwpt.cn/ultrawall/callback"},
+			AllowedScopes: []string{"openid", "profile", "email", "offline_access"},
+			AccessTTLSec:  900,
+			RefreshTTLSec: 2592000,
+			Enabled:       true,
+			TemplateConfig: TemplateConfig{
+				AppName: "极境超壁 UltraWall", Slogan: "4K/8K 超高清零拷贝动态壁纸工作台 · 全平台统一通行",
+				BrandColor: "#2563EB", BrandGrad: "linear-gradient(135deg,#1D4ED8 0%,#2563EB 55%,#06B6D4 100%)",
+				IconKey: "spark", AuthMethods: []string{"password", "email_code", "phone_code"}, AllowRegister: true,
+				FooterLinks: []FooterLink{{Label: "UltraWall 官网下载", Href: "/ultrawall.html"}},
+			},
+		},
+		{
+			ClientID:      "arcshell-desktop",
+			AppName:       "ArcShell 智能运维终端",
+			RedirectURIs:  []string{"http://127.0.0.1:*/callback", "http://localhost:*/callback", "arcshell://auth/callback", "tauri://localhost/", "http://tauri.localhost/", "https://fwpt.cn/arcshell.html", "https://fwpt.cn/arcshell/callback"},
+			AllowedScopes: []string{"openid", "profile", "email", "offline_access"},
+			AccessTTLSec:  900,
+			RefreshTTLSec: 2592000,
+			Enabled:       true,
+			TemplateConfig: TemplateConfig{
+				AppName: "ArcShell 智能终端", Slogan: "跨平台 SSH / 串口 / SFTP 与 AI MCP 运维工作台",
+				BrandColor: "#0284C7", BrandGrad: "linear-gradient(135deg,#0284C7 0%,#0EA5E9 55%,#10B981 100%)",
+				IconKey: "terminal", AuthMethods: []string{"password", "email_code", "phone_code"}, AllowRegister: true,
+				FooterLinks: []FooterLink{{Label: "ArcShell 官网下载", Href: "/arcshell.html"}},
+			},
+		},
+		{
+			ClientID:      "cleardiff-desktop",
+			AppName:       "明镜比对 ClearDiff",
+			RedirectURIs:  []string{"http://127.0.0.1:*/callback", "http://localhost:*/callback", "cleardiff://auth/callback", "tauri://localhost/", "http://tauri.localhost/", "https://fwpt.cn/cleardiff.html", "https://fwpt.cn/cleardiff/callback"},
+			AllowedScopes: []string{"openid", "profile", "email", "offline_access"},
+			AccessTTLSec:  900,
+			RefreshTTLSec: 2592000,
+			Enabled:       true,
+			TemplateConfig: TemplateConfig{
+				AppName: "明镜比对 ClearDiff", Slogan: "离线专业文件、目录、表格、图片与 Git 比对合并工具",
+				BrandColor: "#1E66F5", BrandGrad: "linear-gradient(135deg,#2563EB 0%,#0EA5E9 100%)",
+				IconKey: "diff", AuthMethods: []string{"password", "email_code", "phone_code"}, AllowRegister: true,
+				FooterLinks: []FooterLink{{Label: "ClearDiff 官网下载", Href: "/cleardiff.html"}},
+			},
+		},
+		{
+			ClientID:      "pinshot-harmonyos",
+			AppName:       "瞬贴 PinShot 鸿蒙版",
+			RedirectURIs:  []string{"http://127.0.0.1:*/callback", "http://localhost:*/callback", "pinshot://auth/callback", "https://fwpt.cn/pinshot.html", "https://fwpt.cn/pinshot/callback"},
+			AllowedScopes: []string{"openid", "profile", "email", "offline_access"},
+			AccessTTLSec:  900,
+			RefreshTTLSec: 2592000,
+			Enabled:       true,
+			TemplateConfig: TemplateConfig{
+				AppName: "瞬贴 PinShot (HarmonyOS)", Slogan: "鸿蒙原生截图、置顶贴图、离线 OCR 与多端授权同步",
+				BrandColor: "#0850E0", BrandGrad: "linear-gradient(135deg,#0850E0 0%,#2563EB 55%,#38BDF8 100%)",
+				IconKey: "pinshot", AuthMethods: []string{"password", "email_code", "phone_code"}, AllowRegister: true,
+				FooterLinks: []FooterLink{{Label: "瞬贴官网与购买", Href: "/pinshot.html"}},
+			},
+		},
+		{
+			ClientID:      "pacer-ide",
+			AppName:       "稳骥 PacerGrip IDE",
+			RedirectURIs:  []string{"http://127.0.0.1:*/callback", "http://localhost:*/callback", "pacergrip://auth/callback", "tauri://localhost/", "http://tauri.localhost/", "https://fwpt.cn/pacer/callback"},
+			AllowedScopes: []string{"openid", "profile", "email", "offline_access"},
+			AccessTTLSec:  900,
+			RefreshTTLSec: 2592000,
+			Enabled:       true,
+			TemplateConfig: TemplateConfig{
+				AppName: "稳骥 PacerGrip IDE", Slogan: "跨平台原生数据库 IDE · 企业级 SQL 审核与变更治理",
+				BrandColor: "#4F46E5", BrandGrad: "linear-gradient(135deg,#4F46E5 0%,#6366F1 55%,#38BDF8 100%)",
+				IconKey: "database", AuthMethods: []string{"password", "email_code"}, AllowRegister: false,
+				FooterLinks: []FooterLink{{Label: "下载原生 IDE", Href: "/pacer/guide#desktop-ide"}},
+			},
+		},
+		{
+			ClientID:      "arrowchime-app",
+			AppName:       "箭弦清音 ArrowChime",
+			RedirectURIs:  []string{"https://fwpt.cn/arrowchime.html", "https://fwpt.cn/arrowchime/callback", "https://wmsir.github.io/ArrowChime/", "arrowchime://auth/callback", "http://127.0.0.1:*/callback", "http://localhost:*/callback"},
+			AllowedScopes: []string{"openid", "profile", "email", "offline_access"},
+			AccessTTLSec:  900,
+			RefreshTTLSec: 2592000,
+			Enabled:       true,
+			TemplateConfig: TemplateConfig{
+				AppName: "箭弦清音 ArrowChime", Slogan: "方向拨弦 · 十二名曲 · 千关交错箭头解谜",
+				BrandColor: "#7C3AED", BrandGrad: "linear-gradient(135deg,#7C3AED 0%,#0EA5E9 100%)",
+				IconKey: "chime", AuthMethods: []string{"password", "email_code", "phone_code"}, AllowRegister: true,
+				FooterLinks: []FooterLink{{Label: "箭弦清音专页", Href: "/arrowchime.html"}},
+			},
+		},
+		{
 			ClientID: "sanguo-td",
 			AppName:  "烽火三国：阵防奇谋",
 			RedirectURIs: []string{
@@ -647,6 +737,17 @@ func (s *Store) AuthenticatePassword(ctx context.Context, account, rawPassword, 
 		return nil, ErrAccountDisabled
 	}
 	if !sawRow || matchedUser == nil {
+		// Bridge OneID 1.0 (huiqitong_erp.sys_user) transparently so accounts registered
+		// or updated on fwpt.cn portal / Pacer / XyNote also work immediately in OneID 2.0.
+		if bridged, bErr := s.tryBridgeLegacyOneIDLogin(ctx, id, rawPassword); bErr != nil {
+			if errors.Is(bErr, ErrAccountDisabled) {
+				return nil, ErrAccountDisabled
+			}
+		} else if bridged != nil {
+			_ = s.checkAndBumpFailure(lockKey, true)
+			s.RecordAudit(ctx, bridged.ID, "", "LOGIN_SUCCESS", ip, "SUCCESS", "bridged_legacy_oneid")
+			return bridged, nil
+		}
 		_ = s.checkAndBumpFailure(lockKey, false)
 		s.RecordAudit(ctx, "", "", "LOGIN_FAIL", ip, "FAILED", "identifier="+id)
 		return nil, ErrInvalidCreds
@@ -660,6 +761,94 @@ func (s *Store) AuthenticatePassword(ctx context.Context, account, rawPassword, 
 	}
 	s.RecordAudit(ctx, matchedUser.ID, "", "LOGIN_SUCCESS", ip, "SUCCESS", "")
 	return matchedUser, nil
+}
+
+// tryBridgeLegacyOneIDLogin checks huiqitong_erp.sys_user on the shared MySQL instance
+// and auto-provisions or syncs the user into fwpt_auth upon successful password verification.
+func (s *Store) tryBridgeLegacyOneIDLogin(ctx context.Context, identifier, rawPassword string) (*AuthUser, error) {
+	if s.db == nil {
+		return nil, nil
+	}
+	var legacyID int64
+	var uname, pwdHash, pwdCipher, realName, email, phone, role string
+	var status int
+	err := s.db.QueryRowContext(ctx, `
+		SELECT id, COALESCE(username, ''), COALESCE(password_hash, ''), COALESCE(password_cipher, ''),
+		       COALESCE(NULLIF(real_name, ''), COALESCE(username, '')), COALESCE(email, ''), COALESCE(phone, ''),
+		       COALESCE(NULLIF(role, ''), 'USER'), COALESCE(status, 1)
+		FROM huiqitong_erp.sys_user
+		WHERE username = ? OR email = ? OR phone = ?
+		ORDER BY id ASC
+		LIMIT 1
+	`, identifier, identifier, identifier).Scan(&legacyID, &uname, &pwdHash, &pwdCipher, &realName, &email, &phone, &role, &status)
+	if err != nil {
+		return nil, nil
+	}
+	matched := false
+	if pwdHash != "" {
+		if ok, _ := authcrypto.VerifyPassword(rawPassword, pwdHash, ""); ok {
+			matched = true
+		}
+	}
+	if !matched && pwdCipher != "" && pwdCipher != pwdHash {
+		if ok, _ := authcrypto.VerifyPassword(rawPassword, pwdCipher, ""); ok {
+			matched = true
+		}
+	}
+	if !matched {
+		return nil, nil
+	}
+	if status != 1 {
+		return nil, ErrAccountDisabled
+	}
+
+	argonHash, hErr := authcrypto.HashArgon2id(rawPassword)
+	if hErr != nil {
+		return nil, hErr
+	}
+
+	// Locate or create linked auth_user row
+	var uid string
+	var existingStatus int
+	qErr := s.db.QueryRowContext(ctx, `SELECT id, status FROM auth_user WHERE legacy_oneid_id = ? LIMIT 1`, legacyID).Scan(&uid, &existingStatus)
+	if qErr == nil && uid != "" {
+		if existingStatus != 1 {
+			return nil, ErrAccountDisabled
+		}
+		_, _ = s.db.ExecContext(ctx, `UPDATE auth_user SET display_name = ?, email = ?, phone = ?, role_code = ? WHERE id = ?`,
+			realName, nullIfEmpty(email), nullIfEmpty(phone), role, uid)
+	} else {
+		uid = "usr_" + strings.ReplaceAll(uuid.NewString(), "-", "")[:20]
+		_, _ = s.db.ExecContext(ctx,
+			`INSERT INTO auth_user (id, legacy_oneid_id, display_name, email, phone, role_code, status) VALUES (?, ?, ?, ?, ?, ?, 1)`,
+			uid, legacyID, realName, nullIfEmpty(email), nullIfEmpty(phone), role)
+	}
+
+	upsertCred := func(credType, ident string) {
+		ident = strings.TrimSpace(ident)
+		if ident == "" {
+			return
+		}
+		_, _ = s.db.ExecContext(ctx, `
+			INSERT INTO auth_credential (user_id, cred_type, identifier, secret_hash, legacy_alg, verified)
+			VALUES (?, ?, ?, ?, 'ARGON2ID', 1)
+			ON DUPLICATE KEY UPDATE secret_hash = VALUES(secret_hash), legacy_alg = 'ARGON2ID'
+		`, uid, credType, ident, argonHash)
+	}
+	upsertCred("USERNAME", uname)
+	upsertCred("EMAIL", email)
+	upsertCred("PHONE", phone)
+
+	lid := legacyID
+	return &AuthUser{
+		ID:          uid,
+		LegacyOneID: &lid,
+		DisplayName: realName,
+		Email:       email,
+		Phone:       phone,
+		Role:        role,
+		Status:      1,
+	}, nil
 }
 
 func (s *Store) RegisterUser(ctx context.Context, username, rawPassword, phone, email, displayName, ip string) (*AuthUser, error) {
@@ -731,8 +920,181 @@ func (s *Store) RegisterUser(ctx context.Context, username, rawPassword, phone, 
 		return nil, err
 	}
 
+	// Best-effort mirror to OneID 1.0 (huiqitong_erp.sys_user) so newly registered users
+	// can sign into fwpt.cn portal, Pacer, XyNote, and RockVault immediately.
+	var legacyIDPtr *int64
+	if bHash, bErr := authcrypto.HashBcrypt(rawPassword); bErr == nil {
+		res, mErr := s.db.ExecContext(ctx, `
+			INSERT IGNORE INTO huiqitong_erp.sys_user
+				(tenant_id, username, password_hash, password_cipher, real_name, email, phone, role, status, email_verified, phone_verified, created_at)
+			VALUES ('1', ?, ?, ?, ?, ?, ?, 'USER', 1, 0, 0, NOW())
+		`, uname, bHash, bHash, dname, nullIfEmpty(em), nullIfEmpty(ph))
+		if mErr == nil {
+			if lid, lErr := res.LastInsertId(); lErr == nil && lid > 0 {
+				_, _ = s.db.ExecContext(ctx, `UPDATE auth_user SET legacy_oneid_id = ? WHERE id = ? AND legacy_oneid_id IS NULL`, lid, uid)
+				legacyIDPtr = &lid
+			}
+		}
+	}
+
 	s.RecordAudit(ctx, uid, "", "REGISTER", ip, "SUCCESS", "username="+uname)
-	return &AuthUser{ID: uid, DisplayName: dname, Email: em, Phone: ph, Role: "USER", Status: 1}, nil
+	return &AuthUser{ID: uid, LegacyOneID: legacyIDPtr, DisplayName: dname, Email: em, Phone: ph, Role: "USER", Status: 1}, nil
+}
+
+func (s *Store) verifyUserCurrentPassword(ctx context.Context, uid, rawPassword string) (bool, error) {
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT secret_hash, legacy_alg FROM auth_credential
+		WHERE user_id = ? AND secret_hash <> ''
+	`, uid)
+	if err != nil {
+		return false, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var h, alg string
+		if err := rows.Scan(&h, &alg); err != nil {
+			continue
+		}
+		if ok, _ := authcrypto.VerifyPassword(rawPassword, h, alg); ok {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+func (s *Store) ChangePassword(ctx context.Context, uid, oldPassword, newPassword, ip string) error {
+	if len(newPassword) < 6 {
+		return errors.New("新密码长度至少为 6 位")
+	}
+	ok, err := s.verifyUserCurrentPassword(ctx, uid, oldPassword)
+	if err != nil {
+		return err
+	}
+	if !ok {
+		s.RecordAudit(ctx, uid, "", "CHANGE_PASSWORD", ip, "FAILED", "invalid_old_password")
+		return ErrInvalidCreds
+	}
+	newArgon, err := authcrypto.HashArgon2id(newPassword)
+	if err != nil {
+		return err
+	}
+	if _, err := s.db.ExecContext(ctx,
+		`UPDATE auth_credential SET secret_hash = ?, legacy_alg = 'ARGON2ID' WHERE user_id = ?`,
+		newArgon, uid,
+	); err != nil {
+		return err
+	}
+	// Revoke all active refresh tokens & SSO sessions so stolen tokens cannot persist after password change.
+	s.revokeAllUserSessions(ctx, uid)
+
+	// Best-effort sync password to OneID 1.0 (huiqitong_erp.sys_user)
+	if u, uErr := s.GetUserByID(ctx, uid); uErr == nil && u.LegacyOneID != nil {
+		if bHash, bErr := authcrypto.HashBcrypt(newPassword); bErr == nil {
+			_, _ = s.db.ExecContext(ctx,
+				`UPDATE huiqitong_erp.sys_user SET password_hash = ?, password_cipher = ? WHERE id = ?`,
+				bHash, bHash, *u.LegacyOneID,
+			)
+		}
+	}
+	s.RecordAudit(ctx, uid, "", "CHANGE_PASSWORD", ip, "SUCCESS", "")
+	return nil
+}
+
+func (s *Store) UpdateProfile(ctx context.Context, uid, displayName, email, phone, ip string) (*AuthUser, error) {
+	u, err := s.GetUserByID(ctx, uid)
+	if err != nil {
+		return nil, err
+	}
+	dname := strings.TrimSpace(displayName)
+	if dname == "" {
+		dname = u.DisplayName
+	}
+	if len([]rune(dname)) > 64 {
+		return nil, errors.New("显示名称不能超过 64 个字符")
+	}
+	em := strings.TrimSpace(email)
+	ph := strings.TrimSpace(phone)
+	if _, err := s.db.ExecContext(ctx,
+		`UPDATE auth_user SET display_name = ?, email = ?, phone = ? WHERE id = ?`,
+		dname, nullIfEmpty(em), nullIfEmpty(ph), uid,
+	); err != nil {
+		return nil, err
+	}
+	if u.LegacyOneID != nil {
+		_, _ = s.db.ExecContext(ctx,
+			`UPDATE huiqitong_erp.sys_user SET real_name = ?, email = ?, phone = ? WHERE id = ?`,
+			dname, nullIfEmpty(em), nullIfEmpty(ph), *u.LegacyOneID,
+		)
+	}
+	s.RecordAudit(ctx, uid, "", "UPDATE_PROFILE", ip, "SUCCESS", "")
+	return s.GetUserByID(ctx, uid)
+}
+
+func (s *Store) DeleteAccount(ctx context.Context, uid, password, ip string) error {
+	u, err := s.GetUserByID(ctx, uid)
+	if err != nil {
+		return err
+	}
+	if strings.EqualFold(u.Role, "ADMIN") || strings.EqualFold(u.Role, "SUPER_ADMIN") {
+		return errors.New("管理员特权账号不允许通过自助接口注销")
+	}
+	ok, err := s.verifyUserCurrentPassword(ctx, uid, password)
+	if err != nil {
+		return err
+	}
+	if !ok {
+		s.RecordAudit(ctx, uid, "", "DELETE_ACCOUNT", ip, "FAILED", "invalid_password")
+		return ErrInvalidCreds
+	}
+
+	suffix := fmt.Sprintf("#del_%d", time.Now().Unix())
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	if _, err := tx.ExecContext(ctx,
+		`UPDATE auth_user SET status = 0, display_name = '已注销用户', email = NULL, phone = NULL WHERE id = ?`,
+		uid,
+	); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx,
+		`UPDATE auth_credential SET identifier = CONCAT(LEFT(identifier, 96), ?), secret_hash = '' WHERE user_id = ?`,
+		suffix, uid,
+	); err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+
+	s.revokeAllUserSessions(ctx, uid)
+	if u.LegacyOneID != nil {
+		_, _ = s.db.ExecContext(ctx,
+			`UPDATE huiqitong_erp.sys_user SET status = 0, email = NULL, phone = NULL, real_name = '已注销用户' WHERE id = ?`,
+			*u.LegacyOneID,
+		)
+	}
+	s.RecordAudit(ctx, uid, "", "DELETE_ACCOUNT", ip, "SUCCESS", "self_service_pipl_cancellation")
+	return nil
+}
+
+func (s *Store) revokeAllUserSessions(ctx context.Context, uid string) {
+	if s.rdb != nil {
+		if rows, err := s.db.QueryContext(ctx, `SELECT sid FROM auth_session WHERE user_id = ? AND revoked = 0`, uid); err == nil {
+			defer rows.Close()
+			for rows.Next() {
+				var sid string
+				if rows.Scan(&sid) == nil && sid != "" {
+					_ = s.rdb.Del(ctx, "auth:sso:"+sid).Err()
+				}
+			}
+		}
+	}
+	_, _ = s.db.ExecContext(ctx, `UPDATE auth_session SET revoked = 1 WHERE user_id = ?`, uid)
+	_, _ = s.db.ExecContext(ctx, `UPDATE auth_refresh_token SET revoked = 1 WHERE user_id = ?`, uid)
 }
 
 func (s *Store) GetUserByID(ctx context.Context, uid string) (*AuthUser, error) {

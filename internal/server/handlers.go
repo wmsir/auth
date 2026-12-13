@@ -76,6 +76,9 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("/auth/register", s.handleRegister)
 	mux.HandleFunc("/auth/token", s.handleToken)
 	mux.HandleFunc("/auth/userinfo", s.handleUserInfo)
+	mux.HandleFunc("/auth/profile", s.handleProfile)
+	mux.HandleFunc("/auth/change-password", s.handleChangePassword)
+	mux.HandleFunc("/auth/delete-account", s.handleDeleteAccount)
 	mux.HandleFunc("/auth/logout", s.handleLogout)
 	mux.HandleFunc("/auth/sdk/fwpt-auth-sdk.js", s.handleSDK)
 	return withCORS(mux)
@@ -83,7 +86,7 @@ func (s *Server) Routes() http.Handler {
 
 func isCORSRoute(path string) bool {
 	switch path {
-	case "/auth/token", "/auth/userinfo", "/auth/health", "/auth/clients":
+	case "/auth/token", "/auth/userinfo", "/auth/profile", "/auth/change-password", "/auth/delete-account", "/auth/health", "/auth/clients":
 		return true
 	}
 	return strings.HasPrefix(path, "/auth/.well-known/")
@@ -578,20 +581,28 @@ func (s *Server) respondWithTokens(w http.ResponseWriter, ctx context.Context, c
 	writeJSON(w, http.StatusOK, resp)
 }
 
-func (s *Server) handleUserInfo(w http.ResponseWriter, r *http.Request) {
+func (s *Server) requireBearerUser(w http.ResponseWriter, r *http.Request) (*store.AuthUser, bool) {
 	hdr := strings.TrimSpace(r.Header.Get("Authorization"))
-	if !strings.HasPrefix(hdr, "Bearer ") {
-		writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "invalid_token"})
-		return
+	if !strings.HasPrefix(hdr, "Bearer ") || s.Keys == nil || s.Store == nil {
+		writeJSON(w, http.StatusUnauthorized, map[string]any{"code": 401, "error": "invalid_token", "message": "请先登录通行证账号"})
+		return nil, false
 	}
 	claims, err := s.Keys.VerifyAccessToken(strings.TrimSpace(strings.TrimPrefix(hdr, "Bearer ")))
 	if err != nil {
-		writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "invalid_token"})
-		return
+		writeJSON(w, http.StatusUnauthorized, map[string]any{"code": 401, "error": "invalid_token", "message": "登录会话已失效，请重新登录"})
+		return nil, false
 	}
 	user, err := s.Store.GetUserByID(r.Context(), claims.Subject)
 	if err != nil || user.Status != 1 {
-		writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "invalid_token"})
+		writeJSON(w, http.StatusUnauthorized, map[string]any{"code": 401, "error": "invalid_token", "message": "账号不存在或已停用"})
+		return nil, false
+	}
+	return user, true
+}
+
+func (s *Server) handleUserInfo(w http.ResponseWriter, r *http.Request) {
+	user, ok := s.requireBearerUser(w, r)
+	if !ok {
 		return
 	}
 	resp := map[string]any{
@@ -605,6 +616,126 @@ func (s *Server) handleUserInfo(w http.ResponseWriter, r *http.Request) {
 		resp["legacy_oneid_id"] = *user.LegacyOneID
 	}
 	writeJSON(w, http.StatusOK, resp)
+}
+
+func (s *Server) handleProfile(w http.ResponseWriter, r *http.Request) {
+	user, ok := s.requireBearerUser(w, r)
+	if !ok {
+		return
+	}
+	if r.Method == http.MethodGet {
+		writeJSON(w, http.StatusOK, map[string]any{
+			"code": 0,
+			"user": map[string]any{
+				"sub":   user.ID,
+				"name":  user.DisplayName,
+				"email": user.Email,
+				"phone": user.Phone,
+				"role":  user.Role,
+			},
+		})
+		return
+	}
+	if r.Method != http.MethodPost && r.Method != http.MethodPut {
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"code": 405, "message": "method not allowed"})
+		return
+	}
+	var body struct {
+		DisplayName string `json:"display_name"`
+		Name        string `json:"name"`
+		Email       string `json:"email"`
+		Phone       string `json:"phone"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 32*1024)).Decode(&body); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"code": 400, "message": "请求格式错误"})
+		return
+	}
+	dn := nonEmpty(body.DisplayName, body.Name)
+	updated, err := s.Store.UpdateProfile(r.Context(), user.ID, dn, body.Email, body.Phone, clientIP(r))
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"code": 400, "message": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"code":    0,
+		"message": "个人资料已更新",
+		"user": map[string]any{
+			"sub":   updated.ID,
+			"name":  updated.DisplayName,
+			"email": updated.Email,
+			"phone": updated.Phone,
+			"role":  updated.Role,
+		},
+	})
+}
+
+func (s *Server) handleChangePassword(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"code": 405, "message": "method not allowed"})
+		return
+	}
+	user, ok := s.requireBearerUser(w, r)
+	if !ok {
+		return
+	}
+	var body struct {
+		OldPassword string `json:"old_password"`
+		NewPassword string `json:"new_password"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 32*1024)).Decode(&body); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"code": 400, "message": "请求格式错误"})
+		return
+	}
+	if err := s.Store.ChangePassword(r.Context(), user.ID, body.OldPassword, body.NewPassword, clientIP(r)); err != nil {
+		code := http.StatusBadRequest
+		if errors.Is(err, store.ErrInvalidCreds) {
+			code = http.StatusUnauthorized
+		}
+		writeJSON(w, code, map[string]any{"code": code, "message": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"code": 0, "message": "密码修改成功，请妥善保管新密码"})
+}
+
+func (s *Server) handleDeleteAccount(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"code": 405, "message": "method not allowed"})
+		return
+	}
+	user, ok := s.requireBearerUser(w, r)
+	if !ok {
+		return
+	}
+	var body struct {
+		Password string `json:"password"`
+		Confirm  string `json:"confirm"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 32*1024)).Decode(&body); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"code": 400, "message": "请求格式错误"})
+		return
+	}
+	if strings.TrimSpace(body.Password) == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"code": 400, "message": "请输入当前登录密码以确认注销"})
+		return
+	}
+	if err := s.Store.DeleteAccount(r.Context(), user.ID, body.Password, clientIP(r)); err != nil {
+		code := http.StatusBadRequest
+		if errors.Is(err, store.ErrInvalidCreds) {
+			code = http.StatusUnauthorized
+		}
+		writeJSON(w, code, map[string]any{"code": code, "message": err.Error()})
+		return
+	}
+	http.SetCookie(w, &http.Cookie{
+		Name:     ssoCookieName,
+		Value:    "",
+		Path:     "/auth",
+		HttpOnly: true,
+		Secure:   isHTTPS(r),
+		SameSite: http.SameSiteLaxMode,
+		MaxAge:   -1,
+	})
+	writeJSON(w, http.StatusOK, map[string]any{"code": 0, "message": "账号已完成注销并吊销全端会话"})
 }
 
 func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {

@@ -127,6 +127,15 @@ func HashArgon2id(password string) (string, error) {
 		base64.RawStdEncoding.EncodeToString(sum)), nil
 }
 
+// HashBcrypt hashes a raw password with BCrypt (cost 10) for OneID 1.0 (huiqitong_erp.sys_user) compatibility.
+func HashBcrypt(password string) (string, error) {
+	b, err := bcrypt.GenerateFromPassword([]byte(password), 10)
+	if err != nil {
+		return "", err
+	}
+	return string(b), nil
+}
+
 func verifyArgon2id(password, encoded string) bool {
 	parts := strings.Split(encoded, "$")
 	if len(parts) != 6 || parts[1] != "argon2id" {
