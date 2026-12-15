@@ -14,6 +14,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	authcrypto "fwpt-auth/internal/crypto"
@@ -27,10 +28,14 @@ const (
 )
 
 type Server struct {
-	Store    *store.Store
-	Keys     *authcrypto.KeyManager
-	Issuer   string
-	LoginTpl *template.Template
+	Store               *store.Store
+	Keys                *authcrypto.KeyManager
+	Issuer              string
+	LoginTpl            *template.Template
+	LegacyAdminVerifier func(ctx context.Context, token string) (string, bool)
+
+	adminCacheMu sync.Mutex
+	adminCache   map[string]cachedAdminAuth
 }
 
 type loginPageData struct {
@@ -81,6 +86,17 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("/auth/delete-account", s.handleDeleteAccount)
 	mux.HandleFunc("/auth/logout", s.handleLogout)
 	mux.HandleFunc("/auth/sdk/fwpt-auth-sdk.js", s.handleSDK)
+	mux.HandleFunc("/auth/admin/users", s.handleAdminUsers)
+	mux.HandleFunc("/auth/admin/users/detail", s.handleAdminUserDetail)
+	mux.HandleFunc("/auth/admin/users/batch", s.handleAdminUsersBatch)
+	mux.HandleFunc("/auth/admin/users/update", s.handleAdminUserUpdate)
+	mux.HandleFunc("/auth/admin/users/reset-password", s.handleAdminUserResetPassword)
+	mux.HandleFunc("/auth/admin/users/revoke-sessions", s.handleAdminUserRevokeSessions)
+	mux.HandleFunc("/auth/admin/sessions", s.handleAdminSessions)
+	mux.HandleFunc("/auth/admin/sessions/revoke", s.handleAdminSessionRevoke)
+	mux.HandleFunc("/auth/admin/clients", s.handleAdminClients)
+	mux.HandleFunc("/auth/admin/clients/update", s.handleAdminClientUpdate)
+	mux.HandleFunc("/auth/admin/security-events", s.handleAdminSecurityEvents)
 	return withCORS(mux)
 }
 
@@ -89,7 +105,7 @@ func isCORSRoute(path string) bool {
 	case "/auth/token", "/auth/userinfo", "/auth/profile", "/auth/change-password", "/auth/delete-account", "/auth/health", "/auth/clients":
 		return true
 	}
-	return strings.HasPrefix(path, "/auth/.well-known/")
+	return strings.HasPrefix(path, "/auth/.well-known/") || strings.HasPrefix(path, "/auth/admin/")
 }
 
 func isAllowedCORSOrigin(origin string) bool {
@@ -430,6 +446,7 @@ func (s *Server) finishInteractiveAuth(w http.ResponseWriter, r *http.Request, u
 		writeJSON(w, http.StatusInternalServerError, map[string]any{"code": 500, "message": "签发授权码失败"})
 		return
 	}
+	s.Store.RecordAudit(r.Context(), user.ID, client.ClientID, "CLIENT_AUTHORIZE", clientIP(r), "SUCCESS", "client="+client.ClientID)
 	writeJSON(w, http.StatusOK, map[string]any{"code": 0, "redirect_to": redir})
 }
 
@@ -520,6 +537,7 @@ func (s *Server) handleToken(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "access_denied"})
 			return
 		}
+		s.Store.RecordAudit(r.Context(), user.ID, client.ClientID, "TOKEN_ISSUED", clientIP(r), "SUCCESS", "grant=authorization_code")
 		s.respondWithTokens(w, r.Context(), client, user, entry.SID, "", strings.Contains(entry.Scope, "offline_access"))
 
 	case "refresh_token":
