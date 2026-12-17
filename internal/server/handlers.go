@@ -86,6 +86,7 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("/auth/delete-account", s.handleDeleteAccount)
 	mux.HandleFunc("/auth/logout", s.handleLogout)
 	mux.HandleFunc("/auth/sdk/fwpt-auth-sdk.js", s.handleSDK)
+	mux.HandleFunc("/auth/locales/", s.handleLocaleJSON)
 	mux.HandleFunc("/auth/admin/users", s.handleAdminUsers)
 	mux.HandleFunc("/auth/admin/users/detail", s.handleAdminUserDetail)
 	mux.HandleFunc("/auth/admin/users/batch", s.handleAdminUsersBatch)
@@ -243,6 +244,30 @@ func (s *Server) handleSDK(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "public, max-age=3600")
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write(js)
+}
+
+var allowedAuthLocales = map[string]bool{
+	"en": true, "zh-CN": true, "zh-TW": true, "de": true, "ja": true,
+	"hi": true, "fr": true, "ru": true, "it": true, "pt": true,
+	"ko": true, "es": true, "tr": true, "id": true, "nl": true,
+	"ar": true, "vi": true,
+}
+
+func (s *Server) handleLocaleJSON(w http.ResponseWriter, r *http.Request) {
+	name := strings.TrimPrefix(r.URL.Path, "/auth/locales/")
+	name = strings.TrimSuffix(name, ".json")
+	if !allowedAuthLocales[name] {
+		name = "en"
+	}
+	raw, err := web.Assets.ReadFile("templates/locales/" + name + ".json")
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.Header().Set("Cache-Control", "public, max-age=3600")
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(raw)
 }
 
 func (s *Server) handleAuthorize(w http.ResponseWriter, r *http.Request) {

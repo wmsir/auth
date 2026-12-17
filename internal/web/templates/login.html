@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>{{.AppName}} · FWPT 统一认证中心</title>
+  <title>{{.AppName}} · fwpt.cn 统一认证中心</title>
   <style>
     :root {
       --brand: {{.BrandColor}};
@@ -34,7 +34,7 @@
     }
     .card {
       width: 100%;
-      max-width: 428px;
+      max-width: 440px;
       background: var(--card);
       border: 1px solid var(--border);
       border-radius: 18px;
@@ -45,7 +45,14 @@
       background: var(--brand);
       background: var(--grad);
       color: #ffffff;
-      padding: 26px 28px 22px;
+      padding: 24px 28px 22px;
+    }
+    .hero-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 10px;
     }
     .badge {
       display: inline-block;
@@ -54,7 +61,22 @@
       padding: 3px 9px;
       border-radius: 999px;
       background: rgba(255, 255, 255, 0.2);
-      margin-bottom: 10px;
+    }
+    .lang-select {
+      appearance: auto;
+      font-size: 11.5px;
+      padding: 4px 8px;
+      border-radius: 8px;
+      border: 1px solid rgba(255, 255, 255, 0.35);
+      background: rgba(15, 23, 42, 0.24);
+      color: #ffffff;
+      cursor: pointer;
+      max-width: 150px;
+      outline: none;
+    }
+    .lang-select option {
+      color: #0f172a;
+      background: #ffffff;
     }
     .hero h1 {
       margin: 0;
@@ -89,6 +111,7 @@
       font-weight: 600;
       color: var(--muted);
       cursor: pointer;
+      min-width: 0;
     }
     .tab.active {
       background: #fff;
@@ -117,6 +140,14 @@
     .field input:focus {
       border-color: var(--brand);
       box-shadow: 0 0 0 3px color-mix(in srgb, var(--brand) 16%, transparent);
+    }
+    html[dir="rtl"] input[type="password"],
+    html[dir="rtl"] input[type="email"],
+    html[dir="rtl"] input[type="tel"],
+    html[dir="rtl"] input[name="account"],
+    html[dir="rtl"] input[name="username"] {
+      direction: ltr;
+      text-align: left;
     }
     .btn {
       width: 100%;
@@ -175,7 +206,10 @@
 <body>
   <main class="card" role="main">
     <header class="hero">
-      <div class="badge">FWPT OneID 2.0 统一认证</div>
+      <div class="hero-top">
+        <div class="badge" data-i18n="badge">FWPT OneID 2.0 统一认证</div>
+        <select id="authLangSelect" class="lang-select" aria-label="Language" onchange="changeAuthLocale(this.value)"></select>
+      </div>
       <h1>{{.AppName}}</h1>
       <p>{{.Slogan}}</p>
     </header>
@@ -183,50 +217,50 @@
     <section class="body">
       {{if .AllowRegister}}
       <div class="tabs">
-        <button type="button" class="tab active" id="tabLogin" onclick="switchMode('login')">账号登录</button>
-        <button type="button" class="tab" id="tabReg" onclick="switchMode('register')">注册新通行证</button>
+        <button type="button" class="tab active" id="tabLogin" data-i18n="tabLogin" onclick="switchMode('login')">账号登录</button>
+        <button type="button" class="tab" id="tabReg" data-i18n="tabRegister" onclick="switchMode('register')">注册新通行证</button>
       </div>
       {{end}}
 
       <form id="loginForm" onsubmit="return submitLogin(event)">
         <div class="field">
-          <label for="loginAccount">账号 / 手机号 / 邮箱</label>
-          <input id="loginAccount" name="account" type="text" autocomplete="username" placeholder="请输入统一通行证或手机号" required>
+          <label for="loginAccount" data-i18n="labelAccount">账号 / 手机号 / 邮箱</label>
+          <input id="loginAccount" name="account" type="text" autocomplete="username" data-i18n-placeholder="placeholderAccount" placeholder="请输入统一通行证或手机号" required>
         </div>
         <div class="field">
-          <label for="loginPassword">登录密码</label>
-          <input id="loginPassword" name="password" type="password" autocomplete="current-password" placeholder="请输入密码" required>
+          <label for="loginPassword" data-i18n="labelPassword">登录密码</label>
+          <input id="loginPassword" name="password" type="password" autocomplete="current-password" data-i18n-placeholder="placeholderPassword" placeholder="请输入密码" required>
         </div>
         <div class="msg" id="loginMsg"></div>
-        <button class="btn" id="loginBtn" type="submit">登录并授权进入</button>
+        <button class="btn" id="loginBtn" type="submit" data-i18n="btnLogin">登录并授权进入</button>
       </form>
 
       {{if .AllowRegister}}
       <form id="regForm" class="hidden" onsubmit="return submitRegister(event)">
         <div class="field">
-          <label for="regUsername">用户名（至少3位）</label>
-          <input id="regUsername" name="username" type="text" autocomplete="username" placeholder="英文、数字或下划线" required>
+          <label for="regUsername" data-i18n="labelRegUsername">用户名（至少3位）</label>
+          <input id="regUsername" name="username" type="text" autocomplete="username" data-i18n-placeholder="placeholderRegUsername" placeholder="英文、数字或下划线" required>
         </div>
         <div class="field">
-          <label for="regPhone">手机号（选填，用于跨系统匹配）</label>
-          <input id="regPhone" name="phone" type="tel" autocomplete="tel" placeholder="11位手机号">
+          <label for="regPhone" data-i18n="labelRegPhone">手机号（选填，用于跨系统匹配）</label>
+          <input id="regPhone" name="phone" type="tel" autocomplete="tel" data-i18n-placeholder="placeholderRegPhone" placeholder="11位手机号">
         </div>
         <div class="field">
-          <label for="regEmail">邮箱（选填）</label>
-          <input id="regEmail" name="email" type="email" autocomplete="email" placeholder="name@example.com">
+          <label for="regEmail" data-i18n="labelRegEmail">邮箱（选填）</label>
+          <input id="regEmail" name="email" type="email" autocomplete="email" data-i18n-placeholder="placeholderRegEmail" placeholder="name@example.com">
         </div>
         <div class="field">
-          <label for="regPassword">设置密码（至少6位）</label>
-          <input id="regPassword" name="password" type="password" autocomplete="new-password" placeholder="请输入不少于6位密码" required>
+          <label for="regPassword" data-i18n="labelRegPassword">设置密码（至少6位）</label>
+          <input id="regPassword" name="password" type="password" autocomplete="new-password" data-i18n-placeholder="placeholderRegPassword" placeholder="请输入不少于6位密码" required>
         </div>
         <div class="msg" id="regMsg"></div>
-        <button class="btn" id="regBtn" type="submit">注册并一键登录</button>
+        <button class="btn" id="regBtn" type="submit" data-i18n="btnRegister">注册并一键登录</button>
       </form>
       {{end}}
     </section>
 
     <footer class="footer">
-      <span>由 FWPT Auth Center 提供安全认证</span>
+      <span data-i18n="footerPowered">由 fwpt.cn Auth Center 提供安全认证</span>
       <div>
         {{range .FooterLinks}}
         <a href="{{.Href}}">{{.Label}}</a>&nbsp;
@@ -237,6 +271,7 @@
 
   <script>
     var AUTH_CTX = {
+      appName: (document.querySelector('.hero h1') && document.querySelector('.hero h1').textContent) || 'FWPT',
       clientId: {{.ClientIDJSON}},
       redirectUri: {{.RedirectURIJSON}},
       state: {{.StateJSON}},
@@ -245,21 +280,130 @@
       csrfToken: {{.CSRFTokenJSON}}
     };
 
+    var SUPPORTED_LOCALES = [
+      ['en', 'English'],
+      ['zh-CN', '简体中文'],
+      ['zh-TW', '繁體中文'],
+      ['de', 'Deutsch'],
+      ['ja', '日本語'],
+      ['hi', 'हिन्दी'],
+      ['fr', 'Français'],
+      ['ru', 'Русский'],
+      ['it', 'Italiano'],
+      ['pt', 'Português'],
+      ['ko', '한국어'],
+      ['es', 'Español'],
+      ['tr', 'Türkçe'],
+      ['id', 'Bahasa Indonesia'],
+      ['nl', 'Nederlands'],
+      ['ar', 'العربية'],
+      ['vi', 'Tiếng Việt']
+    ];
+    var SUPPORTED_CODES = {};
+    for (var i = 0; i < SUPPORTED_LOCALES.length; i++) {
+      SUPPORTED_CODES[SUPPORTED_LOCALES[i][0]] = true;
+    }
+    var authMessages = {};
+    var currentAuthLocale = 'en';
+
+    function normalizeAuthLocale(raw) {
+      if (!raw) return 'en';
+      var s = String(raw).trim().replace(/_/g, '-');
+      if (SUPPORTED_CODES[s]) return s;
+      var l = s.toLowerCase();
+      if (l === 'en' || l.indexOf('en-') === 0) return 'en';
+      if (l === 'zh' || l === 'zh-cn' || l === 'zh-sg' || l.indexOf('zh-hans') === 0) return 'zh-CN';
+      if (l === 'zh-tw' || l === 'zh-hk' || l === 'zh-mo' || l.indexOf('zh-hant') === 0) return 'zh-TW';
+      var base = l.split('-')[0];
+      return SUPPORTED_CODES[base] ? base : 'en';
+    }
+
+    function detectInitialAuthLocale() {
+      try {
+        var qs = new URLSearchParams(window.location.search);
+        var qLang = qs.get('lang') || qs.get('locale');
+        if (qLang) return normalizeAuthLocale(qLang);
+      } catch (e) {}
+      try {
+        var saved = localStorage.getItem('fwpt_auth_locale_v1');
+        if (saved) return normalizeAuthLocale(saved);
+      } catch (e) {}
+      var langs = (navigator.languages && navigator.languages.length) ? navigator.languages : [navigator.language || 'en'];
+      for (var i = 0; i < langs.length; i++) {
+        var cand = langs[i];
+        if (!cand) continue;
+        var norm = normalizeAuthLocale(cand);
+        if (norm !== 'en' || String(cand).toLowerCase().indexOf('en') === 0) return norm;
+      }
+      return 'en';
+    }
+
+    function tr(key, fallback) {
+      return (authMessages && authMessages[key]) || fallback || key;
+    }
+
+    function applyAuthTranslations() {
+      document.documentElement.lang = currentAuthLocale;
+      document.documentElement.dir = currentAuthLocale === 'ar' ? 'rtl' : 'ltr';
+      document.title = AUTH_CTX.appName + ' · ' + tr('titleSuffix', 'fwpt.cn Auth Center');
+      var sel = document.getElementById('authLangSelect');
+      if (sel) sel.value = currentAuthLocale;
+      var nodes = document.querySelectorAll('[data-i18n]');
+      for (var i = 0; i < nodes.length; i++) {
+        var k = nodes[i].getAttribute('data-i18n');
+        if (authMessages[k]) nodes[i].textContent = authMessages[k];
+      }
+      var phNodes = document.querySelectorAll('[data-i18n-placeholder]');
+      for (var j = 0; j < phNodes.length; j++) {
+        var pk = phNodes[j].getAttribute('data-i18n-placeholder');
+        if (authMessages[pk]) phNodes[j].setAttribute('placeholder', authMessages[pk]);
+      }
+    }
+
+    function changeAuthLocale(code, persist) {
+      currentAuthLocale = normalizeAuthLocale(code);
+      if (persist !== false) {
+        try { localStorage.setItem('fwpt_auth_locale_v1', currentAuthLocale); } catch (e) {}
+      }
+      fetch('/auth/locales/' + encodeURIComponent(currentAuthLocale) + '.json')
+        .then(function (r) { return r.ok ? r.json() : {}; })
+        .then(function (data) {
+          authMessages = data || {};
+          applyAuthTranslations();
+        })
+        .catch(function () {
+          applyAuthTranslations();
+        });
+    }
+
+    (function initAuthLangUI() {
+      var sel = document.getElementById('authLangSelect');
+      if (sel) {
+        for (var i = 0; i < SUPPORTED_LOCALES.length; i++) {
+          var opt = document.createElement('option');
+          opt.value = SUPPORTED_LOCALES[i][0];
+          opt.textContent = SUPPORTED_LOCALES[i][1];
+          sel.appendChild(opt);
+        }
+      }
+      changeAuthLocale(detectInitialAuthLocale(), false);
+    })();
+
     function switchMode(mode) {
       var lf = document.getElementById('loginForm');
       var rf = document.getElementById('regForm');
       var tl = document.getElementById('tabLogin');
-      var tr = document.getElementById('tabReg');
+      var trBtn = document.getElementById('tabReg');
       if (!rf) return;
       if (mode === 'register') {
         lf.classList.add('hidden');
         rf.classList.remove('hidden');
         tl.classList.remove('active');
-        tr.classList.add('active');
+        trBtn.classList.add('active');
       } else {
         rf.classList.add('hidden');
         lf.classList.remove('hidden');
-        tr.classList.remove('active');
+        trBtn.classList.remove('active');
         tl.classList.add('active');
       }
     }
@@ -289,15 +433,15 @@
         });
         var data = await res.json();
         if (!res.ok || data.code !== 0) {
-          msg.textContent = data.message || '登录失败，请检查账号或密码';
+          msg.textContent = data.message || tr('msgEmptyAccount', 'Login failed');
           btn.disabled = false;
           return false;
         }
         msg.className = 'msg ok';
-        msg.textContent = '认证成功，正在跳转...';
+        msg.textContent = tr('msgLoginSuccess', 'Authenticated, redirecting...');
         window.location.href = data.redirect_to;
       } catch (err) {
-        msg.textContent = '网络异常，请重试';
+        msg.textContent = tr('msgNetworkError', 'Network error, please retry');
         btn.disabled = false;
       }
       return false;
@@ -330,15 +474,15 @@
         });
         var data = await res.json();
         if (!res.ok || data.code !== 0) {
-          msg.textContent = data.message || '注册失败';
+          msg.textContent = data.message || tr('msgNetworkError', 'Registration failed');
           btn.disabled = false;
           return false;
         }
         msg.className = 'msg ok';
-        msg.textContent = '注册成功，正在跳转...';
+        msg.textContent = tr('msgRegisterSuccess', 'Registered, redirecting...');
         window.location.href = data.redirect_to;
       } catch (err) {
-        msg.textContent = '网络异常，请重试';
+        msg.textContent = tr('msgNetworkError', 'Network error, please retry');
         btn.disabled = false;
       }
       return false;
