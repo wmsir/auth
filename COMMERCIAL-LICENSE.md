@@ -1,6 +1,6 @@
 # 商业授权与收益分成合作协议 / Commercial License & Revenue-Sharing Terms
 
-> Required Notice: Copyright (c) 2026 FWPT.CN (wmsir) (https://fwpt.cn)
+> Required Notice: Copyright (c) 2026 fwpt.cn (wmsir) (https://fwpt.cn)
 
 ## 中文说明
 
@@ -20,7 +20,7 @@
 2. **收益分成合作（Revenue-Sharing）**：面向游戏发行、产品联运、商业化落地或二次开发变现项目，可协商签署书面收益分成合作协议，按约定比例向版权方分成。
 
 ### 3. 联系方式
-- **版权方**：FWPT.CN (wmsir)
+- **版权方**：fwpt.cn (wmsir)
 - **授权与商务邮箱**：`admin@fwpt.cn`
 - **官方网站**：https://fwpt.cn
 
@@ -43,6 +43,6 @@ To use this software for any commercial purpose, you **must** obtain prior writt
 2. **Revenue-Sharing Partnership Agreement** (custom revenue-share terms for publishing, joint operation, or commercial monetization).
 
 ### 3. Contact
-- **Licensor**: FWPT.CN (wmsir)
+- **Licensor**: fwpt.cn (wmsir)
 - **Email**: `admin@fwpt.cn`
 - **Website**: https://fwpt.cn
