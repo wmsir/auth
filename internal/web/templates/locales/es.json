@@ -26,5 +26,13 @@
   "msgEmptyAccount": "Ingresa tu cuenta y contraseña.",
   "msgShortUsername": "El nombre de usuario debe tener al menos 3 caracteres.",
   "msgShortPassword": "La contraseña debe tener al menos 6 caracteres.",
-  "langLabel": "Idioma de la interfaz"
+  "langLabel": "Idioma de la interfaz",
+  "msgLoginFailed": "Error al iniciar sesión. Verifica tus credenciales e inténtalo de nuevo.",
+  "msgRegisterFailed": "Error en el registro. Verifica tus datos e inténtalo de nuevo.",
+  "msgInvalidCredentials": "Cuenta o contraseña incorrecta.",
+  "msgAccountDisabled": "Esta cuenta ha sido deshabilitada.",
+  "msgRateLimited": "Demasiados intentos. Inténtalo de nuevo en 5 minutos.",
+  "msgSessionExpired": "La sesión de la página ha caducado. Actualiza e inténtalo de nuevo.",
+  "msgUserExists": "Este nombre de usuario, teléfono o correo ya está registrado.",
+  "msgRegisterDisabled": "El registro propio no está habilitado para esta aplicación."
 }

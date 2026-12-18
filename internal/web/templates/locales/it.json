@@ -26,5 +26,13 @@
   "msgEmptyAccount": "Inserisci account e password.",
   "msgShortUsername": "Il nome utente deve contenere almeno 3 caratteri.",
   "msgShortPassword": "La password deve contenere almeno 6 caratteri.",
-  "langLabel": "Lingua interfaccia"
+  "langLabel": "Lingua interfaccia",
+  "msgLoginFailed": "Accesso non riuscito. Verifica le credenziali e riprova.",
+  "msgRegisterFailed": "Registrazione non riuscita. Verifica i dati inseriti e riprova.",
+  "msgInvalidCredentials": "Account o password non corretti.",
+  "msgAccountDisabled": "Questo account è stato disabilitato.",
+  "msgRateLimited": "Troppi tentativi. Riprova tra 5 minuti.",
+  "msgSessionExpired": "La sessione della pagina è scaduta. Ricarica la pagina e riprova.",
+  "msgUserExists": "Questo nome utente, numero di telefono o email è già registrato.",
+  "msgRegisterDisabled": "La registrazione autonoma non è attiva per questa applicazione."
 }

@@ -33,12 +33,20 @@ type JWKSet struct {
 }
 
 type AccessClaims struct {
-	ClientID string `json:"client_id"`
-	SID      string `json:"sid"`
-	Name     string `json:"name,omitempty"`
-	Email    string `json:"email,omitempty"`
-	Role     string `json:"role,omitempty"`
-	AuthLvl  string `json:"auth_level,omitempty"`
+	ClientID    string `json:"client_id"`
+	SID         string `json:"sid"`
+	Name        string `json:"name,omitempty"`
+	Email       string `json:"email,omitempty"`
+	Role        string `json:"role,omitempty"`
+	AuthLvl     string `json:"auth_level,omitempty"`
+	LegacyOneID int64  `json:"legacy_oneid_id,omitempty"`
+	jwt.RegisteredClaims
+}
+
+type IDTokenClaims struct {
+	Name        string `json:"name,omitempty"`
+	Email       string `json:"email,omitempty"`
+	LegacyOneID int64  `json:"legacy_oneid_id,omitempty"`
 	jwt.RegisteredClaims
 }
 
@@ -128,15 +136,20 @@ func (km *KeyManager) JWKSJSON() []byte {
 	return km.jwksJSON
 }
 
-func (km *KeyManager) SignAccessToken(sub, clientID, sid, jti, name, email, role string, ttl time.Duration) (string, error) {
+func (km *KeyManager) SignAccessToken(sub, clientID, sid, jti, name, email, role string, ttl time.Duration, legacyOneID ...int64) (string, error) {
 	now := time.Now()
+	var lid int64
+	if len(legacyOneID) > 0 && legacyOneID[0] > 0 {
+		lid = legacyOneID[0]
+	}
 	claims := AccessClaims{
-		ClientID: clientID,
-		SID:      sid,
-		Name:     name,
-		Email:    email,
-		Role:     role,
-		AuthLvl:  "pwd",
+		ClientID:    clientID,
+		SID:         sid,
+		Name:        name,
+		Email:       email,
+		Role:        role,
+		AuthLvl:     "pwd",
+		LegacyOneID: lid,
 		RegisteredClaims: jwt.RegisteredClaims{
 			Issuer:    km.Issuer,
 			Subject:   sub,
@@ -150,6 +163,50 @@ func (km *KeyManager) SignAccessToken(sub, clientID, sid, jti, name, email, role
 	tok := jwt.NewWithClaims(jwt.SigningMethodRS256, claims)
 	tok.Header["kid"] = km.Kid
 	return tok.SignedString(km.PrivateKey)
+}
+
+func (km *KeyManager) SignIDToken(sub, clientID, name, email string, legacyOneID int64, ttl time.Duration) (string, error) {
+	now := time.Now()
+	var lid int64
+	if legacyOneID > 0 {
+		lid = legacyOneID
+	}
+	claims := IDTokenClaims{
+		Name:        name,
+		Email:       email,
+		LegacyOneID: lid,
+		RegisteredClaims: jwt.RegisteredClaims{
+			Issuer:    km.Issuer,
+			Subject:   sub,
+			Audience:  jwt.ClaimStrings{clientID},
+			ExpiresAt: jwt.NewNumericDate(now.Add(ttl)),
+			IssuedAt:  jwt.NewNumericDate(now),
+		},
+	}
+	tok := jwt.NewWithClaims(jwt.SigningMethodRS256, claims)
+	tok.Header["kid"] = km.Kid
+	return tok.SignedString(km.PrivateKey)
+}
+
+func (km *KeyManager) VerifyIDToken(tokenStr, expectedAudience string) (*IDTokenClaims, error) {
+	claims := &IDTokenClaims{}
+	opts := []jwt.ParserOption{
+		jwt.WithIssuer(km.Issuer),
+		jwt.WithLeeway(10 * time.Second),
+	}
+	if strings.TrimSpace(expectedAudience) != "" {
+		opts = append(opts, jwt.WithAudience(strings.TrimSpace(expectedAudience)))
+	}
+	parsed, err := jwt.ParseWithClaims(tokenStr, claims, func(t *jwt.Token) (any, error) {
+		if t.Method.Alg() != jwt.SigningMethodRS256.Alg() {
+			return nil, fmt.Errorf("unexpected alg: %v", t.Header["alg"])
+		}
+		return km.PublicKey, nil
+	}, opts...)
+	if err != nil || !parsed.Valid {
+		return nil, fmt.Errorf("invalid id_token: %w", err)
+	}
+	return claims, nil
 }
 
 func (km *KeyManager) VerifyAccessToken(tokenStr string) (*AccessClaims, error) {

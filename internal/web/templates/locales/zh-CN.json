@@ -26,5 +26,13 @@
   "msgEmptyAccount": "请输入账号和密码",
   "msgShortUsername": "用户名至少需要 3 位字符",
   "msgShortPassword": "密码长度不能少于 6 位",
-  "langLabel": "界面语言"
+  "langLabel": "界面语言",
+  "msgLoginFailed": "登录失败，请核对账号密码后重试",
+  "msgRegisterFailed": "注册失败，请检查输入信息后重试",
+  "msgInvalidCredentials": "账号或密码不正确",
+  "msgAccountDisabled": "账号已被冻结禁用",
+  "msgRateLimited": "尝试次数过多，请 5 分钟后再试",
+  "msgSessionExpired": "页面会话已过期，请刷新后重试",
+  "msgUserExists": "该用户名、手机号或邮箱已被注册",
+  "msgRegisterDisabled": "当前应用未开放自主注册"
 }

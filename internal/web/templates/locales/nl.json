@@ -26,5 +26,13 @@
   "msgEmptyAccount": "Voer uw account en wachtwoord in.",
   "msgShortUsername": "Gebruikersnaam moet minimaal 3 tekens bevatten.",
   "msgShortPassword": "Wachtwoord moet minimaal 6 tekens lang zijn.",
-  "langLabel": "Interfacetaal"
+  "langLabel": "Interfacetaal",
+  "msgLoginFailed": "Inloggen mislukt. Controleer uw gegevens en probeer het opnieuw.",
+  "msgRegisterFailed": "Registratie mislukt. Controleer uw invoer en probeer het opnieuw.",
+  "msgInvalidCredentials": "Ongeldig account of wachtwoord.",
+  "msgAccountDisabled": "Dit account is uitgeschakeld.",
+  "msgRateLimited": "Te veel pogingen. Probeer het over 5 minuten opnieuw.",
+  "msgSessionExpired": "Paginasessie is verlopen. Vernieuw de pagina en probeer het opnieuw.",
+  "msgUserExists": "Deze gebruikersnaam, dit telefoonnummer of e-mailadres is al geregistreerd.",
+  "msgRegisterDisabled": "Zelfregistratie is niet ingeschakeld voor deze applicatie."
 }

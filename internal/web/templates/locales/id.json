@@ -26,5 +26,13 @@
   "msgEmptyAccount": "Masukkan nama pengguna dan kata sandi",
   "msgShortUsername": "Nama pengguna minimal 3 karakter",
   "msgShortPassword": "Panjang kata sandi minimal 6 karakter",
-  "langLabel": "Bahasa Antarmuka"
+  "langLabel": "Bahasa Antarmuka",
+  "msgLoginFailed": "Gagal masuk. Periksa kembali kredensial Anda dan coba lagi.",
+  "msgRegisterFailed": "Pendaftaran gagal. Periksa kembali data Anda dan coba lagi.",
+  "msgInvalidCredentials": "Akun atau kata sandi salah.",
+  "msgAccountDisabled": "Akun ini telah dinonaktifkan.",
+  "msgRateLimited": "Terlalu banyak percobaan. Silakan coba lagi dalam 5 menit.",
+  "msgSessionExpired": "Sesi halaman telah kedaluwarsa. Muat ulang dan coba lagi.",
+  "msgUserExists": "Nama pengguna, nomor ponsel, atau email ini sudah terdaftar.",
+  "msgRegisterDisabled": "Pendaftaran mandiri tidak diaktifkan untuk aplikasi ini."
 }

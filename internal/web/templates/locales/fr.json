@@ -26,5 +26,13 @@
   "msgEmptyAccount": "Veuillez saisir votre identifiant et votre mot de passe.",
   "msgShortUsername": "Le nom d'utilisateur doit contenir au moins 3 caractères.",
   "msgShortPassword": "Le mot de passe doit contenir au moins 6 caractères.",
-  "langLabel": "Langue de l'interface"
+  "langLabel": "Langue de l'interface",
+  "msgLoginFailed": "Échec de la connexion. Veuillez vérifier vos identifiants et réessayer.",
+  "msgRegisterFailed": "Échec de l'inscription. Veuillez vérifier vos informations et réessayer.",
+  "msgInvalidCredentials": "Identifiant ou mot de passe incorrect.",
+  "msgAccountDisabled": "Ce compte a été désactivé.",
+  "msgRateLimited": "Trop de tentatives. Veuillez réessayer dans 5 minutes.",
+  "msgSessionExpired": "La session de la page a expiré. Veuillez actualiser et réessayer.",
+  "msgUserExists": "Ce nom d'utilisateur, numéro de téléphone ou e-mail est déjà enregistré.",
+  "msgRegisterDisabled": "L'inscription libre n'est pas activée pour cette application."
 }

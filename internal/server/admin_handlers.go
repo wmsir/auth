@@ -105,6 +105,13 @@ func (s *Server) requireSuperAdmin(w http.ResponseWriter, r *http.Request) (stri
 	// 1. Try OneID 2.0 RS256 token verification first
 	if s.Keys != nil && s.Store != nil {
 		if claims, err := s.Keys.VerifyAccessToken(tok); err == nil && claims != nil {
+			if sid := strings.TrimSpace(claims.SID); sid != "" {
+				uid, active := s.Store.ValidateSSOSession(r.Context(), sid)
+				if !active || uid != claims.Subject {
+					writeJSON(w, http.StatusUnauthorized, map[string]any{"code": "A0301", "message": "管理员登录会话已注销或过期，请重新登录"})
+					return "", false
+				}
+			}
 			if user, uErr := s.Store.GetUserByID(r.Context(), claims.Subject); uErr == nil && user != nil {
 				if user.Status == 1 && isAdminRole(user.Role) {
 					return nonEmpty(user.DisplayName, claims.Subject), true

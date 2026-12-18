@@ -1,6 +1,12 @@
 package store
 
-import "testing"
+import (
+	"context"
+	"errors"
+	"testing"
+
+	"fwpt-auth/internal/store/testdb"
+)
 
 func findPresetClient(t *testing.T, clientID string) *ClientApp {
 	t.Helper()
@@ -148,16 +154,36 @@ func TestIsRedirectAllowed_PinShotDesktop(t *testing.T) {
 
 func TestNewDesktopAndAppPresetClients(t *testing.T) {
 	expected := []struct {
-		id         string
-		sampleURI  string
-		allowReg   bool
+		id        string
+		sampleURI string
+		allowReg  bool
 	}{
 		{"ultrawall-desktop", "http://127.0.0.1:41234/callback", true},
-		{"arcshell-desktop", "http://127.0.0.1:41234/callback", true},
-		{"cleardiff-desktop", "http://127.0.0.1:41234/callback", true},
+		{"arcshell-desktop", "arcshell://auth/callback", true},
+		{"cleardiff-desktop", "cleardiff://auth/callback", true},
+		{"xynote-desktop", "xynote://auth/callback", true},
 		{"pinshot-harmonyos", "pinshot://auth/callback", true},
+		{"pacer-ide", "pacer://auth/callback", false},
 		{"pacer-ide", "pacergrip://auth/callback", false},
+		{"pacer-web", "pacer://auth/callback", false},
 		{"arrowchime-app", "https://fwpt.cn/arrowchime/callback", true},
+		{"seahorse-desktop", "http://127.0.0.1:51234/callback", false},
+		{"seahorse-desktop", "seahorse://auth/callback", false},
+		{"seahorse-desktop", "https://fwpt.cn/seahorse/callback", false},
+		{"arrow_game", "https://fwpt.cn/arrow-game/callback", true},
+		{"arrow_game", "https://fwpt.cn/arrow/callback", true},
+		{"arrow_game", "arrowgame://auth/callback", true},
+		{"purezip-desktop", "purezip://auth/callback", true},
+		{"purezip-desktop", "https://fwpt.cn/purezip.html", true},
+		{"purepdf-desktop", "purepdf://auth/callback", true},
+		{"purepdf-desktop", "https://fwpt.cn/purepdf.html", true},
+		{"swiftdisk-desktop", "swiftdisk://auth/callback", true},
+		{"swiftdisk-desktop", "https://fwpt.cn/swiftdisk.html", true},
+		{"apiforge-desktop", "apiforge://auth/callback", true},
+		{"apiforge-desktop", "https://fwpt.cn/apiforge.html", true},
+		{"fwpt-companion", "https://fwpt.cn/companion.html", true},
+		{"fwpt-companion", "https://abcdefghijklmnopabcdefghijklmnop.chromiumapp.org/callback", true},
+		{"fwpt-companion", "http://127.0.0.1:52341/callback", true},
 	}
 	for _, tc := range expected {
 		c := findPresetClient(t, tc.id)
@@ -173,5 +199,182 @@ func TestNewDesktopAndAppPresetClients(t *testing.T) {
 		if IsRedirectAllowed(c, "https://evil.example/callback") {
 			t.Errorf("client %s must reject evil origin", tc.id)
 		}
+	}
+}
+
+func TestIsRedirectAllowed_ChromiumExtensionWildcard(t *testing.T) {
+	c := findPresetClient(t, "fwpt-companion")
+	allowed := []string{
+		"https://abcdefghijklmnopabcdefghijklmnop.chromiumapp.org/",
+		"https://abcdefghijklmnopabcdefghijklmnop.chromiumapp.org/callback",
+		"https://ext-123.chromiumapp.org/oauth2",
+	}
+	for _, u := range allowed {
+		if !IsRedirectAllowed(c, u) {
+			t.Errorf("expected chromiumapp redirect allowed: %q", u)
+		}
+	}
+	rejected := []string{
+		"http://abcdefghijklmnop.chromiumapp.org/callback",
+		"https://a.b.chromiumapp.org/callback",
+		"https://.chromiumapp.org/callback",
+		"https://-bad.chromiumapp.org/callback",
+		"https://abc.chromiumapp.org.evil.com/callback",
+		"https://abc.chromiumapp.org:8443/callback",
+		"https://user@abc.chromiumapp.org/callback",
+		"https://abc.chromiumapp.org/callback?next=https://evil.example",
+		"https://abc.chromiumapp.org/callback#frag",
+		"https://abc.chromiumapp.org/../escape",
+	}
+	for _, u := range rejected {
+		if IsRedirectAllowed(c, u) {
+			t.Errorf("expected chromiumapp redirect rejected: %q", u)
+		}
+	}
+}
+
+func TestSeedPresetClients_PreservesAdminAllowRegisterAndEnabled(t *testing.T) {
+	db, _, err := testdb.Open()
+	if err != nil {
+		t.Fatalf("testdb.Open: %v", err)
+	}
+	defer db.Close()
+
+	st, err := NewWithDB(db)
+	if err != nil {
+		t.Fatalf("NewWithDB: %v", err)
+	}
+
+	ctx := context.Background()
+	allowTrue := true
+	allowFalse := false
+	enabledFalse := false
+
+	// Admin enables self-registration on seahorse-web (preset default: false)
+	if err := st.UpdateAdminClient(ctx, "admin", "127.0.0.1", "seahorse-web", nil, &allowTrue, nil, nil); err != nil {
+		t.Fatalf("UpdateAdminClient seahorse-web: %v", err)
+	}
+	// Admin disables self-registration on fwpt-portal (preset default: true)
+	if err := st.UpdateAdminClient(ctx, "admin", "127.0.0.1", "fwpt-portal", nil, &allowFalse, nil, nil); err != nil {
+		t.Fatalf("UpdateAdminClient fwpt-portal: %v", err)
+	}
+	// Admin disables arrow_game completely
+	if err := st.UpdateAdminClient(ctx, "admin", "127.0.0.1", "arrow_game", &enabledFalse, nil, nil, nil); err != nil {
+		t.Fatalf("UpdateAdminClient arrow_game: %v", err)
+	}
+
+	// Simulate server restart re-seeding presets
+	if err := st.seedPresetClients(); err != nil {
+		t.Fatalf("re-seedPresetClients: %v", err)
+	}
+	if err := st.ReloadClients(); err != nil {
+		t.Fatalf("ReloadClients: %v", err)
+	}
+
+	sh, err := st.GetClient("seahorse-web")
+	if err != nil {
+		t.Fatalf("GetClient seahorse-web: %v", err)
+	}
+	if !sh.TemplateConfig.AllowRegister {
+		t.Fatalf("expected admin-enabled seahorse-web AllowRegister=true to survive seedPresetClients")
+	}
+
+	portal, err := st.GetClient("fwpt-portal")
+	if err != nil {
+		t.Fatalf("GetClient fwpt-portal: %v", err)
+	}
+	if portal.TemplateConfig.AllowRegister {
+		t.Fatalf("expected admin-disabled fwpt-portal AllowRegister=false to survive seedPresetClients")
+	}
+
+	if _, err := st.GetClient("arrow_game"); !errors.Is(err, ErrClientNotFound) {
+		t.Fatalf("expected admin-disabled arrow_game to remain disabled after seedPresetClients, got err=%v", err)
+	}
+}
+
+func TestUpdateProfile_SyncsCredentialsAndEnforcesUniqueness(t *testing.T) {
+	db, inst, err := testdb.Open()
+	if err != nil {
+		t.Fatalf("testdb.Open: %v", err)
+	}
+	defer db.Close()
+
+	st, err := NewWithDB(db)
+	if err != nil {
+		t.Fatalf("NewWithDB: %v", err)
+	}
+
+	ctx := context.Background()
+	alice, err := st.RegisterUser(ctx, "alice_prof", "AlicePass123", "13800000001", "alice@fwpt.cn", "Alice", "127.0.0.1")
+	if err != nil {
+		t.Fatalf("RegisterUser alice: %v", err)
+	}
+	bob, err := st.RegisterUser(ctx, "bob_prof", "BobPass123", "13800000002", "bob@fwpt.cn", "Bob", "127.0.0.1")
+	if err != nil {
+		t.Fatalf("RegisterUser bob: %v", err)
+	}
+	_ = bob
+
+	// 1. Alice updates email & phone -> auth_credential must stay in sync
+	updated, err := st.UpdateProfile(ctx, alice.ID, "Alice Updated", "alice_new@fwpt.cn", "13800000099", "127.0.0.1")
+	if err != nil {
+		t.Fatalf("UpdateProfile alice: %v", err)
+	}
+	if updated.DisplayName != "Alice Updated" || updated.Email != "alice_new@fwpt.cn" || updated.Phone != "13800000099" {
+		t.Fatalf("unexpected updated profile: %+v", updated)
+	}
+
+	// Authenticate with NEW email & NEW phone must succeed
+	if u, err := st.AuthenticatePassword(ctx, "alice_new@fwpt.cn", "AlicePass123", "127.0.0.1"); err != nil || u.ID != alice.ID {
+		t.Fatalf("expected login with new email to succeed, got u=%+v err=%v", u, err)
+	}
+	if u, err := st.AuthenticatePassword(ctx, "13800000099", "AlicePass123", "127.0.0.1"); err != nil || u.ID != alice.ID {
+		t.Fatalf("expected login with new phone to succeed, got u=%+v err=%v", u, err)
+	}
+	// Old email & old phone must no longer work
+	if _, err := st.AuthenticatePassword(ctx, "alice@fwpt.cn", "AlicePass123", "127.0.0.1"); err == nil {
+		t.Fatalf("expected login with old email to fail after UpdateProfile")
+	}
+	if _, err := st.AuthenticatePassword(ctx, "13800000001", "AlicePass123", "127.0.0.1"); err == nil {
+		t.Fatalf("expected login with old phone to fail after UpdateProfile")
+	}
+
+	// 2. Duplicate email owned by Bob must fail and roll back atomically
+	_, err = st.UpdateProfile(ctx, alice.ID, "Should Rollback", "bob@fwpt.cn", "13800000088", "127.0.0.1")
+	if !errors.Is(err, ErrUserExists) {
+		t.Fatalf("expected ErrUserExists for duplicate email, got %v", err)
+	}
+	afterFail, err := st.GetUserByID(ctx, alice.ID)
+	if err != nil {
+		t.Fatalf("GetUserByID after failed update: %v", err)
+	}
+	if afterFail.DisplayName != "Alice Updated" || afterFail.Email != "alice_new@fwpt.cn" || afterFail.Phone != "13800000099" {
+		t.Fatalf("expected rollback on duplicate email, got %+v", afterFail)
+	}
+
+	// 3. Duplicate phone owned by Bob must fail and roll back even if email changed earlier in same tx
+	_, err = st.UpdateProfile(ctx, alice.ID, "Should Rollback 2", "alice_third@fwpt.cn", "13800000002", "127.0.0.1")
+	if !errors.Is(err, ErrUserExists) {
+		t.Fatalf("expected ErrUserExists for duplicate phone, got %v", err)
+	}
+	creds := inst.CredIdentifiers(alice.ID)
+	if len(creds["EMAIL"]) != 1 || creds["EMAIL"][0] != "alice_new@fwpt.cn" {
+		t.Fatalf("expected EMAIL credential rolled back to alice_new@fwpt.cn, got %+v", creds)
+	}
+
+	// 4. Clearing email removes EMAIL credential while keeping USERNAME + PHONE
+	cleared, err := st.UpdateProfile(ctx, alice.ID, "Alice Updated", "", "13800000099", "127.0.0.1")
+	if err != nil {
+		t.Fatalf("UpdateProfile clear email: %v", err)
+	}
+	if cleared.Email != "" {
+		t.Fatalf("expected empty email, got %q", cleared.Email)
+	}
+	credsAfterClear := inst.CredIdentifiers(alice.ID)
+	if len(credsAfterClear["EMAIL"]) != 0 {
+		t.Fatalf("expected EMAIL credential deleted when cleared, got %+v", credsAfterClear)
+	}
+	if len(credsAfterClear["USERNAME"]) != 1 || len(credsAfterClear["PHONE"]) != 1 {
+		t.Fatalf("expected USERNAME and PHONE credentials preserved, got %+v", credsAfterClear)
 	}
 }

@@ -26,5 +26,13 @@
   "msgEmptyAccount": "Bitte Konto und Passwort eingeben.",
   "msgShortUsername": "Der Benutzername muss mindestens 3 Zeichen lang sein.",
   "msgShortPassword": "Das Passwort muss mindestens 6 Zeichen lang sein.",
-  "langLabel": "Oberflächensprache"
+  "langLabel": "Oberflächensprache",
+  "msgLoginFailed": "Anmeldung fehlgeschlagen. Bitte prüfen Sie Ihre Zugangsdaten und versuchen Sie es erneut.",
+  "msgRegisterFailed": "Registrierung fehlgeschlagen. Bitte prüfen Sie Ihre Eingaben und versuchen Sie es erneut.",
+  "msgInvalidCredentials": "Konto oder Passwort ist ungültig.",
+  "msgAccountDisabled": "Dieses Konto wurde deaktiviert.",
+  "msgRateLimited": "Zu viele Versuche. Bitte versuchen Sie es in 5 Minuten erneut.",
+  "msgSessionExpired": "Die Sitzung ist abgelaufen. Bitte laden Sie die Seite neu und versuchen Sie es erneut.",
+  "msgUserExists": "Dieser Benutzername, diese Telefonnummer oder E-Mail ist bereits registriert.",
+  "msgRegisterDisabled": "Die Selbstregistrierung ist für diese Anwendung deaktiviert."
 }

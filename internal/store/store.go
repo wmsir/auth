@@ -32,6 +32,13 @@ var (
 	ErrRefreshInvalid    = errors.New("刷新令牌无效或已过期")
 )
 
+type conflictError struct {
+	msg string
+}
+
+func (e conflictError) Error() string { return e.msg }
+func (e conflictError) Unwrap() error { return ErrUserExists }
+
 type FooterLink struct {
 	Label string `json:"label"`
 	Href  string `json:"href"`
@@ -140,6 +147,26 @@ func New(mysqlDSN, redisAddr, redisPass string) (*Store, error) {
 	}
 	if err := s.ensureSchema(); err != nil {
 		return nil, err
+	}
+	if err := s.seedPresetClients(); err != nil {
+		return nil, err
+	}
+	if err := s.ReloadClients(); err != nil {
+		return nil, err
+	}
+	return s, nil
+}
+
+// NewWithDB initializes a Store backed by an existing *sql.DB (used in tests and custom pool setups).
+func NewWithDB(db *sql.DB) (*Store, error) {
+	if db == nil {
+		return nil, errors.New("db is required")
+	}
+	s := &Store{
+		db:         db,
+		memClients: make(map[string]*ClientApp),
+		memCodes:   make(map[string]AuthCodeEntry),
+		memFailCnt: make(map[string]failEntry),
 	}
 	if err := s.seedPresetClients(); err != nil {
 		return nil, err
@@ -350,9 +377,24 @@ func PresetClients() []ClientApp {
 			},
 		},
 		{
+			ClientID:      "seahorse-desktop",
+			AppName:       "海马智慧门店 POS 桌面端",
+			RedirectURIs:  []string{"http://127.0.0.1:*/callback", "http://localhost:*/callback", "seahorse://auth/callback", "https://fwpt.cn/seahorse/callback", "https://fwpt.cn/seahorse/", "tauri://localhost/", "http://tauri.localhost/"},
+			AllowedScopes: []string{"openid", "profile", "offline_access"},
+			AccessTTLSec:  900,
+			RefreshTTLSec: 2592000,
+			Enabled:       true,
+			TemplateConfig: TemplateConfig{
+				AppName: "海马智慧门店 POS", Slogan: "海马桌面收银台 · 扫码开单 · 会员储值与交接班",
+				BrandColor: "#0D9488", BrandGrad: "linear-gradient(135deg,#0284C7 0%,#0D9488 55%,#2DD4BF 100%)",
+				IconKey: "store", AuthMethods: []string{"password", "phone_code"}, AllowRegister: false,
+				FooterLinks: []FooterLink{{Label: "门店引导页", Href: "/seahorse/guide"}},
+			},
+		},
+		{
 			ClientID:      "pacer-web",
 			AppName:       "稳骥 PacerSQL",
-			RedirectURIs:  []string{"https://fwpt.cn/pacer/callback", "https://fwpt.cn/pacer/", "http://127.0.0.1:*/callback"},
+			RedirectURIs:  []string{"https://fwpt.cn/pacer/callback", "https://fwpt.cn/pacer/", "pacer://auth/callback", "http://127.0.0.1:*/callback"},
 			AllowedScopes: []string{"openid", "profile", "email", "offline_access"},
 			AccessTTLSec:  900,
 			RefreshTTLSec: 604800,
@@ -472,7 +514,7 @@ func PresetClients() []ClientApp {
 		{
 			ClientID:      "pacer-ide",
 			AppName:       "稳骥 PacerGrip IDE",
-			RedirectURIs:  []string{"http://127.0.0.1:*/callback", "http://localhost:*/callback", "pacergrip://auth/callback", "tauri://localhost/", "http://tauri.localhost/", "https://fwpt.cn/pacer/callback"},
+			RedirectURIs:  []string{"http://127.0.0.1:*/callback", "http://localhost:*/callback", "pacergrip://auth/callback", "pacer://auth/callback", "tauri://localhost/", "http://tauri.localhost/", "https://fwpt.cn/pacer/callback"},
 			AllowedScopes: []string{"openid", "profile", "email", "offline_access"},
 			AccessTTLSec:  900,
 			RefreshTTLSec: 2592000,
@@ -482,6 +524,96 @@ func PresetClients() []ClientApp {
 				BrandColor: "#4F46E5", BrandGrad: "linear-gradient(135deg,#4F46E5 0%,#6366F1 55%,#38BDF8 100%)",
 				IconKey: "database", AuthMethods: []string{"password", "email_code"}, AllowRegister: false,
 				FooterLinks: []FooterLink{{Label: "下载原生 IDE", Href: "/pacer/guide#desktop-ide"}},
+			},
+		},
+		{
+			ClientID:      "arrow_game",
+			AppName:       "箭头消消乐 ArrowTurns",
+			RedirectURIs:  []string{"https://fwpt.cn/arrow-game/callback", "https://fwpt.cn/arrow/callback", "https://fwpt.cn/arrow.html", "arrowgame://auth/callback", "http://127.0.0.1:*/callback", "http://localhost:*/callback"},
+			AllowedScopes: []string{"openid", "profile", "email", "offline_access"},
+			AccessTTLSec:  900,
+			RefreshTTLSec: 2592000,
+			Enabled:       true,
+			TemplateConfig: TemplateConfig{
+				AppName: "箭头消消乐 ArrowTurns", Slogan: "空间拓扑逻辑解谜 · 跨端关卡进度云端同步",
+				BrandColor: "#0EA5E9", BrandGrad: "linear-gradient(135deg,#0284C7 0%,#0EA5E9 55%,#38BDF8 100%)",
+				IconKey: "gamepad", AuthMethods: []string{"password", "phone_code", "email_code"}, AllowRegister: true,
+				FooterLinks: []FooterLink{{Label: "箭头消消乐专页", Href: "/arrow.html"}},
+			},
+		},
+		{
+			ClientID:      "purezip-desktop",
+			AppName:       "PureZip 纯净压缩",
+			RedirectURIs:  []string{"http://127.0.0.1:*/callback", "http://localhost:*/callback", "purezip://auth/callback", "tauri://localhost/", "http://tauri.localhost/", "https://fwpt.cn/purezip.html", "https://fwpt.cn/purezip/callback"},
+			AllowedScopes: []string{"openid", "profile", "email", "offline_access"},
+			AccessTTLSec:  900,
+			RefreshTTLSec: 2592000,
+			Enabled:       true,
+			TemplateConfig: TemplateConfig{
+				AppName: "PureZip 纯净压缩", Slogan: "安全离线跨平台压缩解压工作台 · 全端通行证同步",
+				BrandColor: "#2563EB", BrandGrad: "linear-gradient(135deg,#1D4ED8 0%,#2563EB 55%,#0EA5E9 100%)",
+				IconKey: "archive", AuthMethods: []string{"password", "email_code", "phone_code"}, AllowRegister: true,
+				FooterLinks: []FooterLink{{Label: "PureZip 官网下载", Href: "/purezip.html"}},
+			},
+		},
+		{
+			ClientID:      "purepdf-desktop",
+			AppName:       "澄阅 PDF (PurePDF)",
+			RedirectURIs:  []string{"http://127.0.0.1:*/callback", "http://localhost:*/callback", "purepdf://auth/callback", "tauri://localhost/", "http://tauri.localhost/", "https://fwpt.cn/purepdf.html", "https://fwpt.cn/purepdf/callback"},
+			AllowedScopes: []string{"openid", "profile", "email", "offline_access"},
+			AccessTTLSec:  900,
+			RefreshTTLSec: 2592000,
+			Enabled:       true,
+			TemplateConfig: TemplateConfig{
+				AppName: "澄阅 PDF (PurePDF)", Slogan: "纯离线跨平台 PDF 阅读、批注与编辑工作台",
+				BrandColor: "#DC2626", BrandGrad: "linear-gradient(135deg,#B91C1C 0%,#DC2626 55%,#F97316 100%)",
+				IconKey: "document", AuthMethods: []string{"password", "email_code", "phone_code"}, AllowRegister: true,
+				FooterLinks: []FooterLink{{Label: "PurePDF 官网下载", Href: "/purepdf.html"}},
+			},
+		},
+		{
+			ClientID:      "swiftdisk-desktop",
+			AppName:       "迅盘管家 SwiftDisk",
+			RedirectURIs:  []string{"http://127.0.0.1:*/callback", "http://localhost:*/callback", "swiftdisk://auth/callback", "tauri://localhost/", "http://tauri.localhost/", "https://fwpt.cn/swiftdisk.html", "https://fwpt.cn/swiftdisk/callback"},
+			AllowedScopes: []string{"openid", "profile", "email", "offline_access"},
+			AccessTTLSec:  900,
+			RefreshTTLSec: 2592000,
+			Enabled:       true,
+			TemplateConfig: TemplateConfig{
+				AppName: "迅盘管家 SwiftDisk", Slogan: "极速文件搜索 · 磁盘空间透视与安全清理工作台",
+				BrandColor: "#0891B2", BrandGrad: "linear-gradient(135deg,#0E7490 0%,#0891B2 55%,#22D3EE 100%)",
+				IconKey: "disk", AuthMethods: []string{"password", "email_code", "phone_code"}, AllowRegister: true,
+				FooterLinks: []FooterLink{{Label: "SwiftDisk 官网下载", Href: "/swiftdisk.html"}},
+			},
+		},
+		{
+			ClientID:      "apiforge-desktop",
+			AppName:       "棱镜接口 ApiForge",
+			RedirectURIs:  []string{"http://127.0.0.1:*/callback", "http://localhost:*/callback", "apiforge://auth/callback", "tauri://localhost/", "http://tauri.localhost/", "https://fwpt.cn/apiforge.html", "https://fwpt.cn/apiforge/callback"},
+			AllowedScopes: []string{"openid", "profile", "email", "offline_access"},
+			AccessTTLSec:  900,
+			RefreshTTLSec: 2592000,
+			Enabled:       true,
+			TemplateConfig: TemplateConfig{
+				AppName: "棱镜接口 ApiForge", Slogan: "本地优先多协议 API 调试、抓包代理与压测工作台",
+				BrandColor: "#4F46E5", BrandGrad: "linear-gradient(135deg,#4338CA 0%,#4F46E5 55%,#8B5CF6 100%)",
+				IconKey: "api", AuthMethods: []string{"password", "email_code", "phone_code"}, AllowRegister: true,
+				FooterLinks: []FooterLink{{Label: "ApiForge 官网下载", Href: "/apiforge.html"}},
+			},
+		},
+		{
+			ClientID:      "fwpt-companion",
+			AppName:       "FWPT Companion 浏览器伴侣",
+			RedirectURIs:  []string{"https://fwpt.cn/companion.html", "https://fwpt.cn/companion/callback", "https://*.chromiumapp.org/*", "http://127.0.0.1:*/callback", "http://localhost:*/callback"},
+			AllowedScopes: []string{"openid", "profile", "email", "offline_access"},
+			AccessTTLSec:  900,
+			RefreshTTLSec: 2592000,
+			Enabled:       true,
+			TemplateConfig: TemplateConfig{
+				AppName: "FWPT Companion", Slogan: "8 合 1 跨浏览器效率伴侣 · 规则与剪藏云端同步",
+				BrandColor: "#2563EB", BrandGrad: "linear-gradient(135deg,#1D4ED8 0%,#2563EB 55%,#10B981 100%)",
+				IconKey: "extension", AuthMethods: []string{"password", "email_code", "phone_code"}, AllowRegister: true,
+				FooterLinks: []FooterLink{{Label: "Companion 扩展介绍", Href: "/companion.html"}},
 			},
 		},
 		{
@@ -541,24 +673,79 @@ func PresetClients() []ClientApp {
 	}
 }
 
+func mergePresetTemplateConfig(preset TemplateConfig, existingJSON string) TemplateConfig {
+	merged := preset
+	if strings.TrimSpace(existingJSON) == "" {
+		return merged
+	}
+	var raw map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(existingJSON), &raw); err != nil {
+		return merged
+	}
+	if allowRaw, ok := raw["allow_register"]; ok {
+		var allow bool
+		if err := json.Unmarshal(allowRaw, &allow); err == nil {
+			merged.AllowRegister = allow
+		}
+	}
+	return merged
+}
+
 func (s *Store) seedPresetClients() error {
 	presets := PresetClients()
 
 	for _, c := range presets {
 		ruJSON, _ := json.Marshal(c.RedirectURIs)
 		scJSON, _ := json.Marshal(c.AllowedScopes)
+
+		var existingTpl string
+		qErr := s.db.QueryRow(
+			`SELECT template_config FROM auth_client_app WHERE client_id = ?`,
+			c.ClientID,
+		).Scan(&existingTpl)
+		if qErr == nil {
+			mergedTpl := mergePresetTemplateConfig(c.TemplateConfig, existingTpl)
+			tplJSON, _ := json.Marshal(mergedTpl)
+			if _, err := s.db.Exec(
+				`UPDATE auth_client_app
+				 SET app_name = ?, redirect_uris = ?, allowed_scopes = ?, template_config = ?
+				 WHERE client_id = ?`,
+				c.AppName, string(ruJSON), string(scJSON), string(tplJSON), c.ClientID,
+			); err != nil {
+				return fmt.Errorf("update preset client %s: %w", c.ClientID, err)
+			}
+			continue
+		}
+		if !errors.Is(qErr, sql.ErrNoRows) {
+			return fmt.Errorf("query preset client %s: %w", c.ClientID, qErr)
+		}
+
 		tplJSON, _ := json.Marshal(c.TemplateConfig)
+		enVal := 1
+		if !c.Enabled {
+			enVal = 0
+		}
 		_, err := s.db.Exec(
 			`INSERT INTO auth_client_app (client_id, app_name, redirect_uris, allowed_scopes, access_ttl_sec, refresh_ttl_sec, template_config, enabled)
-			 VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-			 ON DUPLICATE KEY UPDATE
-			   app_name = VALUES(app_name),
-			   redirect_uris = VALUES(redirect_uris),
-			   allowed_scopes = VALUES(allowed_scopes),
-			   template_config = VALUES(template_config)`,
-			c.ClientID, c.AppName, string(ruJSON), string(scJSON), c.AccessTTLSec, c.RefreshTTLSec, string(tplJSON), 1,
+			 VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+			c.ClientID, c.AppName, string(ruJSON), string(scJSON), c.AccessTTLSec, c.RefreshTTLSec, string(tplJSON), enVal,
 		)
 		if err != nil {
+			// Handle concurrent startup race gracefully by falling back to merge-update.
+			if strings.Contains(err.Error(), "Duplicate") {
+				if rErr := s.db.QueryRow(`SELECT template_config FROM auth_client_app WHERE client_id = ?`, c.ClientID).Scan(&existingTpl); rErr == nil {
+					mergedTpl := mergePresetTemplateConfig(c.TemplateConfig, existingTpl)
+					mergedJSON, _ := json.Marshal(mergedTpl)
+					if _, uErr := s.db.Exec(
+						`UPDATE auth_client_app
+						 SET app_name = ?, redirect_uris = ?, allowed_scopes = ?, template_config = ?
+						 WHERE client_id = ?`,
+						c.AppName, string(ruJSON), string(scJSON), string(mergedJSON), c.ClientID,
+					); uErr == nil {
+						continue
+					}
+				}
+			}
 			return fmt.Errorf("seed client %s: %w", c.ClientID, err)
 		}
 	}
@@ -640,8 +827,41 @@ func IsRedirectAllowed(client *ClientApp, rawURI string) bool {
 				return true
 			}
 		}
+		// Browser extension identity redirect pattern: https://*.chromiumapp.org/*
+		if pat == "https://*.chromiumapp.org/*" {
+			host := strings.ToLower(u.Hostname())
+			const suffix = ".chromiumapp.org"
+			if strings.EqualFold(u.Scheme, "https") &&
+				u.User == nil &&
+				u.Port() == "" &&
+				u.RawQuery == "" &&
+				u.Fragment == "" &&
+				!strings.Contains(u.Path, "..") &&
+				strings.HasSuffix(host, suffix) {
+				label := strings.TrimSuffix(host, suffix)
+				if isSingleDNSLabel(label) {
+					return true
+				}
+			}
+		}
 	}
 	return false
+}
+
+func isSingleDNSLabel(label string) bool {
+	if len(label) == 0 || len(label) > 63 {
+		return false
+	}
+	if label[0] == '-' || label[len(label)-1] == '-' {
+		return false
+	}
+	for i := 0; i < len(label); i++ {
+		ch := label[i]
+		if !((ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9') || ch == '-') {
+			return false
+		}
+	}
+	return true
 }
 
 func (s *Store) checkAndBumpFailure(key string, clear bool) error {
@@ -696,7 +916,7 @@ func (s *Store) AuthenticatePassword(ctx context.Context, account, rawPassword, 
 
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT c.id, c.user_id, c.secret_hash, c.legacy_alg,
-		       u.display_name, COALESCE(u.email, ''), COALESCE(u.phone, ''), u.role_code, u.status
+		       u.legacy_oneid_id, u.display_name, COALESCE(u.email, ''), COALESCE(u.phone, ''), u.role_code, u.status
 		FROM auth_credential c
 		JOIN auth_user u ON u.id = c.user_id
 		WHERE c.identifier = ? AND c.cred_type IN ('USERNAME', 'PHONE', 'EMAIL', 'SH_USERNAME')
@@ -716,9 +936,10 @@ func (s *Store) AuthenticatePassword(ctx context.Context, account, rawPassword, 
 	for rows.Next() {
 		sawRow = true
 		var credID int64
+		var legacyID sql.NullInt64
 		var uid, hash, alg, dname, email, phone, role string
 		var status int
-		if err := rows.Scan(&credID, &uid, &hash, &alg, &dname, &email, &phone, &role, &status); err != nil {
+		if err := rows.Scan(&credID, &uid, &hash, &alg, &legacyID, &dname, &email, &phone, &role, &status); err != nil {
 			continue
 		}
 		ok, upg := authcrypto.VerifyPassword(rawPassword, hash, alg)
@@ -727,7 +948,12 @@ func (s *Store) AuthenticatePassword(ctx context.Context, account, rawPassword, 
 				disabled = true
 				break
 			}
-			matchedUser = &AuthUser{ID: uid, DisplayName: dname, Email: email, Phone: phone, Role: role, Status: status}
+			var lidPtr *int64
+			if legacyID.Valid {
+				v := legacyID.Int64
+				lidPtr = &v
+			}
+			matchedUser = &AuthUser{ID: uid, LegacyOneID: lidPtr, DisplayName: dname, Email: email, Phone: phone, Role: role, Status: status}
 			matchedCredID = credID
 			needsUpgrade = upg
 			break
@@ -1000,6 +1226,90 @@ func (s *Store) ChangePassword(ctx context.Context, uid, oldPassword, newPasswor
 	return nil
 }
 
+func syncContactCredentialTx(ctx context.Context, tx *sql.Tx, uid, credType, oldVal, newVal, secretHash, legacyAlg string) error {
+	oldTrim := strings.TrimSpace(oldVal)
+	newTrim := strings.TrimSpace(newVal)
+	if oldTrim == newTrim {
+		return nil
+	}
+	conflictMsg := "该手机号已被其他账号绑定"
+	if credType == "EMAIL" {
+		conflictMsg = "该邮箱已被其他账号绑定"
+	}
+
+	if newTrim == "" {
+		var otherCount int
+		if err := tx.QueryRowContext(ctx,
+			`SELECT COUNT(*) FROM auth_credential WHERE user_id = ? AND cred_type <> ?`,
+			uid, credType,
+		).Scan(&otherCount); err != nil {
+			return err
+		}
+		if otherCount == 0 {
+			return errors.New("无法解绑唯一的登录凭据")
+		}
+		_, err := tx.ExecContext(ctx,
+			`DELETE FROM auth_credential WHERE user_id = ? AND cred_type = ?`,
+			uid, credType,
+		)
+		return err
+	}
+
+	var ownerUID string
+	qErr := tx.QueryRowContext(ctx,
+		`SELECT user_id FROM auth_credential WHERE cred_type = ? AND identifier = ? LIMIT 1`,
+		credType, newTrim,
+	).Scan(&ownerUID)
+	if qErr == nil && ownerUID != uid {
+		return conflictError{msg: conflictMsg}
+	}
+	if qErr != nil && !errors.Is(qErr, sql.ErrNoRows) {
+		return qErr
+	}
+
+	var existingID int64
+	idErr := tx.QueryRowContext(ctx,
+		`SELECT id FROM auth_credential WHERE user_id = ? AND cred_type = ? ORDER BY id ASC LIMIT 1`,
+		uid, credType,
+	).Scan(&existingID)
+	if idErr == nil && existingID > 0 {
+		if _, err := tx.ExecContext(ctx,
+			`UPDATE auth_credential SET identifier = ?, verified = 0 WHERE id = ?`,
+			newTrim, existingID,
+		); err != nil {
+			if strings.Contains(err.Error(), "Duplicate") {
+				return conflictError{msg: conflictMsg}
+			}
+			return err
+		}
+		if _, err := tx.ExecContext(ctx,
+			`DELETE FROM auth_credential WHERE user_id = ? AND cred_type = ? AND id <> ?`,
+			uid, credType, existingID,
+		); err != nil {
+			return err
+		}
+		return nil
+	}
+	if idErr != nil && !errors.Is(idErr, sql.ErrNoRows) {
+		return idErr
+	}
+
+	alg := legacyAlg
+	if strings.TrimSpace(alg) == "" {
+		alg = "ARGON2ID"
+	}
+	if _, err := tx.ExecContext(ctx,
+		`INSERT INTO auth_credential (user_id, cred_type, identifier, secret_hash, legacy_alg, verified) VALUES (?, ?, ?, ?, ?, 0)`,
+		uid, credType, newTrim, secretHash, alg,
+	); err != nil {
+		if strings.Contains(err.Error(), "Duplicate") {
+			return conflictError{msg: conflictMsg}
+		}
+		return err
+	}
+	return nil
+}
+
 func (s *Store) UpdateProfile(ctx context.Context, uid, displayName, email, phone, ip string) (*AuthUser, error) {
 	u, err := s.GetUserByID(ctx, uid)
 	if err != nil {
@@ -1014,12 +1324,38 @@ func (s *Store) UpdateProfile(ctx context.Context, uid, displayName, email, phon
 	}
 	em := strings.TrimSpace(email)
 	ph := strings.TrimSpace(phone)
-	if _, err := s.db.ExecContext(ctx,
+
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	var secretHash, legacyAlg string
+	_ = tx.QueryRowContext(ctx, `
+		SELECT secret_hash, legacy_alg FROM auth_credential
+		WHERE user_id = ? AND secret_hash <> ''
+		ORDER BY id ASC
+		LIMIT 1
+	`, uid).Scan(&secretHash, &legacyAlg)
+
+	if err := syncContactCredentialTx(ctx, tx, uid, "EMAIL", u.Email, em, secretHash, legacyAlg); err != nil {
+		return nil, err
+	}
+	if err := syncContactCredentialTx(ctx, tx, uid, "PHONE", u.Phone, ph, secretHash, legacyAlg); err != nil {
+		return nil, err
+	}
+
+	if _, err := tx.ExecContext(ctx,
 		`UPDATE auth_user SET display_name = ?, email = ?, phone = ? WHERE id = ?`,
 		dname, nullIfEmpty(em), nullIfEmpty(ph), uid,
 	); err != nil {
 		return nil, err
 	}
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
+
 	if u.LegacyOneID != nil {
 		_, _ = s.db.ExecContext(ctx,
 			`UPDATE huiqitong_erp.sys_user SET real_name = ?, email = ?, phone = ? WHERE id = ?`,
@@ -1136,7 +1472,7 @@ func (s *Store) CreateSSOSession(ctx context.Context, uid, ip, ua string, ttl ti
 }
 
 func (s *Store) ValidateSSOSession(ctx context.Context, sid string) (string, bool) {
-	if strings.TrimSpace(sid) == "" {
+	if s == nil || s.db == nil || strings.TrimSpace(sid) == "" {
 		return "", false
 	}
 	if s.rdb != nil {
@@ -1169,6 +1505,12 @@ func (s *Store) ValidateSSOSession(ctx context.Context, sid string) (string, boo
 		_ = s.rdb.Set(ctx, "auth:sso:"+sid, uid, time.Until(exp)).Err()
 	}
 	return uid, true
+}
+
+// IsSessionActive returns true if sid refers to a non-revoked, unexpired SSO session for an active user.
+func (s *Store) IsSessionActive(ctx context.Context, sid string) bool {
+	_, ok := s.ValidateSSOSession(ctx, sid)
+	return ok
 }
 
 func (s *Store) RevokeSession(ctx context.Context, sid string) {

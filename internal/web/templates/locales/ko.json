@@ -26,5 +26,13 @@
   "msgEmptyAccount": "계정과 비밀번호를 입력하세요.",
   "msgShortUsername": "사용자 이름은 최소 3자 이상이어야 합니다.",
   "msgShortPassword": "비밀번호는 6자 이상이어야 합니다.",
-  "langLabel": "인터페이스 언어"
+  "langLabel": "인터페이스 언어",
+  "msgLoginFailed": "로그인에 실패했습니다. 계정 정보를 확인한 후 다시 시도해 주세요.",
+  "msgRegisterFailed": "회원가입에 실패했습니다. 입력 내용을 확인한 후 다시 시도해 주세요.",
+  "msgInvalidCredentials": "계정 또는 비밀번호가 올바르지 않습니다.",
+  "msgAccountDisabled": "이 계정은 비활성화되었습니다.",
+  "msgRateLimited": "시도 횟수가 너무 많습니다. 5분 후에 다시 시도해 주세요.",
+  "msgSessionExpired": "페이지 세션이 만료되었습니다. 새로고침 후 다시 시도해 주세요.",
+  "msgUserExists": "이미 등록된 사용자 이름, 전화번호 또는 이메일입니다.",
+  "msgRegisterDisabled": "이 앱에서는 자체 회원가입이 허용되지 않습니다."
 }

@@ -26,5 +26,13 @@
   "msgEmptyAccount": "Lütfen hesabınızı ve şifrenizi girin.",
   "msgShortUsername": "Kullanıcı adı en az 3 karakter olmalıdır.",
   "msgShortPassword": "Şifre en az 6 karakter olmalıdır.",
-  "langLabel": "Arayüz Dili"
+  "langLabel": "Arayüz Dili",
+  "msgLoginFailed": "Giriş başarısız. Lütfen bilgilerinizi kontrol edip tekrar deneyin.",
+  "msgRegisterFailed": "Kayıt başarısız. Lütfen girdiğiniz bilgileri kontrol edip tekrar deneyin.",
+  "msgInvalidCredentials": "Hesap veya şifre hatalı.",
+  "msgAccountDisabled": "Bu hesap devre dışı bırakıldı.",
+  "msgRateLimited": "Çok fazla deneme yapıldı. Lütfen 5 dakika sonra tekrar deneyin.",
+  "msgSessionExpired": "Sayfa oturumu sona erdi. Lütfen yenileyip tekrar deneyin.",
+  "msgUserExists": "Bu kullanıcı adı, telefon numarası veya e-posta zaten kayıtlı.",
+  "msgRegisterDisabled": "Bu uygulama için kendi kendine kayıt kapalıdır."
 }

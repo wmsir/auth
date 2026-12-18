@@ -5,11 +5,99 @@
 (function (window) {
   'use strict';
 
-  var AUTH_BASE = '/auth';
+  var PKCE_KEYS = [
+    'fwpt_pkce_verifier',
+    'fwpt_pkce_state',
+    'fwpt_pkce_client',
+    'fwpt_pkce_redirect',
+    'fwpt_pkce_auth_base'
+  ];
+
+  function normalizeAuthBase(raw) {
+    if (typeof raw !== 'string') return '/auth';
+    var trimmed = raw.trim().replace(/\/+$/, '');
+    return trimmed || '/auth';
+  }
+
+  function detectInitialAuthBase() {
+    try {
+      if (typeof window.FWPT_AUTH_BASE === 'string' && window.FWPT_AUTH_BASE.trim()) {
+        return normalizeAuthBase(window.FWPT_AUTH_BASE);
+      }
+      var cs = window.document && window.document.currentScript;
+      if (cs && typeof cs.getAttribute === 'function') {
+        var attr = cs.getAttribute('data-auth-base');
+        if (attr && attr.trim()) return normalizeAuthBase(attr);
+      }
+    } catch (e) {}
+    return '/auth';
+  }
+
+  var configuredAuthBase = detectInitialAuthBase();
+  var persistRefreshToken = false;
+
+  // All bearer tokens and session state stay in memory by default.
   var memToken = null;
+  var memIdToken = null;
   var memExpiresAt = 0;
   var memUser = null;
+  var memRefreshToken = null;
+  var memClientId = null;
   var refreshPromise = null;
+
+  function safeStorageGet(key) {
+    try {
+      return window.sessionStorage ? window.sessionStorage.getItem(key) : null;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  function safeStorageSet(key, val) {
+    try {
+      if (window.sessionStorage) window.sessionStorage.setItem(key, val);
+    } catch (e) {}
+  }
+
+  function safeStorageRemove(key) {
+    try {
+      if (window.sessionStorage) window.sessionStorage.removeItem(key);
+    } catch (e) {}
+  }
+
+  function clearPkceStorage() {
+    for (var i = 0; i < PKCE_KEYS.length; i++) {
+      safeStorageRemove(PKCE_KEYS[i]);
+    }
+  }
+
+  function clearRefreshStorage() {
+    safeStorageRemove('fwpt_rt_token');
+    safeStorageRemove('fwpt_rt_client');
+  }
+
+  function resolveAuthBase(opts, fallbackBase) {
+    if (opts && typeof opts.authBase === 'string' && opts.authBase.trim()) {
+      return normalizeAuthBase(opts.authBase);
+    }
+    if (typeof fallbackBase === 'string' && fallbackBase.trim()) {
+      return normalizeAuthBase(fallbackBase);
+    }
+    return configuredAuthBase;
+  }
+
+  function configure(opts) {
+    opts = opts || {};
+    if (typeof opts.authBase === 'string' && opts.authBase.trim()) {
+      configuredAuthBase = normalizeAuthBase(opts.authBase);
+    }
+    if (typeof opts.persistRefreshToken === 'boolean') {
+      persistRefreshToken = opts.persistRefreshToken;
+      if (!persistRefreshToken) {
+        clearRefreshStorage();
+      }
+    }
+  }
 
   function b64url(bytes) {
     var bin = '';
@@ -29,21 +117,41 @@
     return b64url(new Uint8Array(hash));
   }
 
+  function stripCallbackParamsFromURL() {
+    if (!window.history || typeof window.history.replaceState !== 'function') {
+      return;
+    }
+    try {
+      var u = new URLSearchParams(window.location.search);
+      if (!u.has('code') && !u.has('state') && !u.has('session_state')) {
+        return;
+      }
+      u.delete('code');
+      u.delete('state');
+      u.delete('session_state');
+      var remaining = u.toString();
+      var cleanPath = window.location.pathname + (remaining ? '?' + remaining : '') + (window.location.hash || '');
+      window.history.replaceState(window.history.state, (window.document && window.document.title) || '', cleanPath);
+    } catch (e) {}
+  }
+
   async function startLogin(opts) {
     opts = opts || {};
     var clientId = opts.clientId;
     var redirectUri = opts.redirectUri || (window.location.origin + '/auth/callback');
     var scope = opts.scope || 'openid profile offline_access';
+    var authBase = resolveAuthBase(opts);
     if (!clientId) throw new Error('clientId is required');
 
     var verifier = randomString(32);
     var challenge = await sha256B64url(verifier);
     var state = randomString(16);
 
-    sessionStorage.setItem('fwpt_pkce_verifier', verifier);
-    sessionStorage.setItem('fwpt_pkce_state', state);
-    sessionStorage.setItem('fwpt_pkce_client', clientId);
-    sessionStorage.setItem('fwpt_pkce_redirect', redirectUri);
+    safeStorageSet('fwpt_pkce_verifier', verifier);
+    safeStorageSet('fwpt_pkce_state', state);
+    safeStorageSet('fwpt_pkce_client', clientId);
+    safeStorageSet('fwpt_pkce_redirect', redirectUri);
+    safeStorageSet('fwpt_pkce_auth_base', authBase);
 
     var q = new URLSearchParams({
       response_type: 'code',
@@ -55,23 +163,36 @@
       code_challenge_method: 'S256'
     });
     if (opts.prompt) q.set('prompt', opts.prompt);
-    window.location.href = AUTH_BASE + '/authorize?' + q.toString();
+    window.location.href = authBase + '/authorize?' + q.toString();
   }
 
-  async function handleCallback() {
+  async function handleCallback(opts) {
+    opts = opts || {};
     var q = new URLSearchParams(window.location.search);
     var code = q.get('code');
     var state = q.get('state');
+    // Immediately strip authorization code and state from browser URL & history.
+    stripCallbackParamsFromURL();
+
     if (!code) throw new Error('missing authorization code');
-    var expectedState = sessionStorage.getItem('fwpt_pkce_state');
-    var verifier = sessionStorage.getItem('fwpt_pkce_verifier');
-    var clientId = sessionStorage.getItem('fwpt_pkce_client');
-    var redirectUri = sessionStorage.getItem('fwpt_pkce_redirect');
+    var expectedState = safeStorageGet('fwpt_pkce_state');
+    var verifier = safeStorageGet('fwpt_pkce_verifier');
+    var clientId = safeStorageGet('fwpt_pkce_client');
+    var redirectUri = safeStorageGet('fwpt_pkce_redirect');
+    var storedAuthBase = safeStorageGet('fwpt_pkce_auth_base');
+    // Consume all transient PKCE parameters immediately to prevent sessionStorage leakage.
+    clearPkceStorage();
+
     if (!expectedState || state !== expectedState || !verifier || !clientId) {
       throw new Error('invalid PKCE state');
     }
 
-    var res = await fetch(AUTH_BASE + '/token', {
+    var authBase = resolveAuthBase(opts, storedAuthBase);
+    var shouldPersistRT = typeof opts.persistRefreshToken === 'boolean'
+      ? opts.persistRefreshToken
+      : persistRefreshToken;
+
+    var res = await fetch(authBase + '/token', {
       method: 'POST',
       credentials: 'same-origin',
       headers: { 'Content-Type': 'application/json' },
@@ -87,30 +208,50 @@
     if (!res.ok || !data.access_token) {
       throw new Error(data.message || data.error_description || 'token exchange failed');
     }
-    sessionStorage.removeItem('fwpt_pkce_verifier');
-    sessionStorage.removeItem('fwpt_pkce_state');
+
     memToken = data.access_token;
+    memIdToken = data.id_token || null;
     memExpiresAt = Date.now() + ((data.expires_in || 900) * 1000);
-    if (data.refresh_token) {
-      sessionStorage.setItem('fwpt_rt_client', clientId);
-      sessionStorage.setItem('fwpt_rt_token', data.refresh_token);
-    }
+    memClientId = clientId;
     memUser = data.user || null;
+
+    if (data.refresh_token) {
+      memRefreshToken = data.refresh_token;
+      if (shouldPersistRT) {
+        safeStorageSet('fwpt_rt_client', clientId);
+        safeStorageSet('fwpt_rt_token', data.refresh_token);
+      } else {
+        clearRefreshStorage();
+      }
+    }
     return data;
   }
 
-  async function getValidToken() {
+  async function getValidToken(opts) {
+    opts = opts || {};
     if (memToken && Date.now() + 60000 < memExpiresAt) {
       return memToken;
     }
     if (refreshPromise) return refreshPromise;
-    var rt = sessionStorage.getItem('fwpt_rt_token');
-    var cid = sessionStorage.getItem('fwpt_rt_client');
+
+    var fromStorage = false;
+    var rt = memRefreshToken;
+    var cid = memClientId;
+    if (!rt || !cid) {
+      rt = safeStorageGet('fwpt_rt_token');
+      cid = safeStorageGet('fwpt_rt_client');
+      fromStorage = Boolean(rt && cid);
+    }
     if (!rt || !cid) return null;
+
+    var authBase = resolveAuthBase(opts);
+    var shouldPersistRT = typeof opts.persistRefreshToken === 'boolean'
+      ? opts.persistRefreshToken
+      : (persistRefreshToken || fromStorage);
 
     refreshPromise = (async function () {
       try {
-        var res = await fetch(AUTH_BASE + '/token', {
+        var res = await fetch(authBase + '/token', {
           method: 'POST',
           credentials: 'same-origin',
           headers: { 'Content-Type': 'application/json' },
@@ -118,13 +259,27 @@
         });
         var data = await res.json();
         if (!res.ok || !data.access_token) {
-          sessionStorage.removeItem('fwpt_rt_token');
           memToken = null;
+          memIdToken = null;
+          memExpiresAt = 0;
+          memRefreshToken = null;
+          clearRefreshStorage();
           return null;
         }
         memToken = data.access_token;
+        if (data.id_token) memIdToken = data.id_token;
         memExpiresAt = Date.now() + ((data.expires_in || 900) * 1000);
-        if (data.refresh_token) sessionStorage.setItem('fwpt_rt_token', data.refresh_token);
+        memClientId = cid;
+        if (data.user) memUser = data.user;
+        if (data.refresh_token) {
+          memRefreshToken = data.refresh_token;
+          if (shouldPersistRT) {
+            safeStorageSet('fwpt_rt_client', cid);
+            safeStorageSet('fwpt_rt_token', data.refresh_token);
+          } else {
+            clearRefreshStorage();
+          }
+        }
         return memToken;
       } finally {
         refreshPromise = null;
@@ -133,13 +288,18 @@
     return refreshPromise;
   }
 
-  async function logout(postLogoutRedirect) {
+  async function logout(postLogoutRedirect, opts) {
+    opts = opts || {};
+    var authBase = resolveAuthBase(opts);
     memToken = null;
+    memIdToken = null;
     memUser = null;
     memExpiresAt = 0;
-    sessionStorage.removeItem('fwpt_rt_token');
-    sessionStorage.removeItem('fwpt_rt_client');
-    var url = AUTH_BASE + '/logout';
+    memRefreshToken = null;
+    memClientId = null;
+    clearPkceStorage();
+    clearRefreshStorage();
+    var url = authBase + '/logout';
     if (postLogoutRedirect) {
       url += '?post_logout_redirect_uri=' + encodeURIComponent(postLogoutRedirect);
     }
@@ -147,9 +307,12 @@
   }
 
   window.FWPTAuthSDK = {
+    configure: configure,
+    getAuthBase: function () { return configuredAuthBase; },
     startLogin: startLogin,
     handleCallback: handleCallback,
     getValidToken: getValidToken,
+    getIdToken: function () { return memIdToken; },
     getUser: function () { return memUser; },
     logout: logout
   };

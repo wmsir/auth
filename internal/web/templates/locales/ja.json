@@ -26,5 +26,13 @@
   "msgEmptyAccount": "アカウントとパスワードを入力してください。",
   "msgShortUsername": "ユーザー名は3文字以上で入力してください。",
   "msgShortPassword": "パスワードは6文字以上で入力してください。",
-  "langLabel": "インターフェース言語"
+  "langLabel": "インターフェース言語",
+  "msgLoginFailed": "ログインに失敗しました。入力内容を確認して再試行してください。",
+  "msgRegisterFailed": "登録に失敗しました。入力内容を確認して再試行してください。",
+  "msgInvalidCredentials": "アカウントまたはパスワードが正しくありません。",
+  "msgAccountDisabled": "このアカウントは無効化されています。",
+  "msgRateLimited": "試行回数が多すぎます。5分後にもう一度お試しください。",
+  "msgSessionExpired": "セッションの有効期限が切れました。ページを再読み込みして再試行してください。",
+  "msgUserExists": "このユーザー名、電話番号、またはメールアドレスは既に登録されています。",
+  "msgRegisterDisabled": "このアプリでは新規登録が無効になっています。"
 }

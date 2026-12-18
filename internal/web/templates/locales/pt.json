@@ -26,5 +26,13 @@
   "msgEmptyAccount": "Digite sua conta e senha.",
   "msgShortUsername": "O nome de usuário deve ter pelo menos 3 caracteres.",
   "msgShortPassword": "A senha deve pelo menos 6 caracteres.",
-  "langLabel": "Idioma da interface"
+  "langLabel": "Idioma da interface",
+  "msgLoginFailed": "Falha ao entrar. Verifique suas credenciais e tente novamente.",
+  "msgRegisterFailed": "Falha no cadastro. Verifique seus dados e tente novamente.",
+  "msgInvalidCredentials": "Conta ou senha incorreta.",
+  "msgAccountDisabled": "Esta conta foi desativada.",
+  "msgRateLimited": "Muitas tentativas. Tente novamente em 5 minutos.",
+  "msgSessionExpired": "A sessão da página expirou. Atualize e tente novamente.",
+  "msgUserExists": "Este nome de usuário, telefone ou e-mail já está cadastrado.",
+  "msgRegisterDisabled": "O autocadastro não está habilitado para este aplicativo."
 }

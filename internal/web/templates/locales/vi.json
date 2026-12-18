@@ -26,5 +26,13 @@
   "msgEmptyAccount": "Vui lòng nhập tài khoản và mật khẩu",
   "msgShortUsername": "Tên người dùng phải có ít nhất 3 ký tự",
   "msgShortPassword": "Mật khẩu không được ít hơn 6 ký tự",
-  "langLabel": "Ngôn ngữ giao diện"
+  "langLabel": "Ngôn ngữ giao diện",
+  "msgLoginFailed": "Đăng nhập thất bại. Vui lòng kiểm tra thông tin và thử lại.",
+  "msgRegisterFailed": "Đăng ký thất bại. Vui lòng kiểm tra thông tin nhập và thử lại.",
+  "msgInvalidCredentials": "Tài khoản hoặc mật khẩu không chính xác.",
+  "msgAccountDisabled": "Tài khoản này đã bị vô hiệu hóa.",
+  "msgRateLimited": "Quá nhiều lần thử. Vui lòng thử lại sau 5 phút.",
+  "msgSessionExpired": "Phiên trang đã hết hạn. Vui lòng tải lại trang và thử lại.",
+  "msgUserExists": "Tên đăng nhập, số điện thoại hoặc email này đã được đăng ký.",
+  "msgRegisterDisabled": "Ứng dụng này không hỗ trợ tự đăng ký."
 }

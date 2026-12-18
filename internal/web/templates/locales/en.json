@@ -26,5 +26,13 @@
   "msgEmptyAccount": "Please enter your account and password.",
   "msgShortUsername": "Username must be at least 3 characters.",
   "msgShortPassword": "Password must be at least 6 characters.",
-  "langLabel": "Interface Language"
+  "langLabel": "Interface Language",
+  "msgLoginFailed": "Sign in failed. Please check your credentials and try again.",
+  "msgRegisterFailed": "Registration failed. Please check your input and try again.",
+  "msgInvalidCredentials": "Invalid account or password.",
+  "msgAccountDisabled": "This account has been disabled.",
+  "msgRateLimited": "Too many attempts. Please try again in 5 minutes.",
+  "msgSessionExpired": "Page session expired. Please refresh and try again.",
+  "msgUserExists": "This username, phone number, or email is already registered.",
+  "msgRegisterDisabled": "Self-registration is not enabled for this application."
 }

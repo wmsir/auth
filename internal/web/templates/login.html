@@ -408,12 +408,53 @@
       }
     }
 
+    function resolveAuthErrorMessage(data, status, mode) {
+      var errCode = (data && typeof data.error === 'string') ? data.error : '';
+      var serverMsg = (data && typeof data.message === 'string') ? data.message.trim() : '';
+      switch (errCode) {
+        case 'invalid_credentials':
+          return tr('msgInvalidCredentials', serverMsg || 'Invalid account or password');
+        case 'account_disabled':
+          return tr('msgAccountDisabled', serverMsg || 'Account has been disabled');
+        case 'rate_limited':
+          return tr('msgRateLimited', serverMsg || 'Too many attempts, please try again later');
+        case 'csrf_expired':
+          return tr('msgSessionExpired', serverMsg || 'Session expired, please refresh and try again');
+        case 'user_exists':
+          return tr('msgUserExists', serverMsg || 'Username, phone, or email is already registered');
+        case 'register_disabled':
+          return tr('msgRegisterDisabled', serverMsg || 'Self-registration is not enabled for this app');
+      }
+      if (status === 429) {
+        return tr('msgRateLimited', serverMsg || 'Too many attempts, please try again later');
+      }
+      if (status === 409) {
+        return tr('msgUserExists', serverMsg || 'Username, phone, or email is already registered');
+      }
+      if (status === 401 && mode === 'login') {
+        return tr('msgInvalidCredentials', serverMsg || 'Invalid account or password');
+      }
+      if (serverMsg) {
+        return serverMsg;
+      }
+      if (mode === 'register') {
+        return tr('msgRegisterFailed', 'Registration failed, please check your input and try again');
+      }
+      return tr('msgLoginFailed', 'Sign in failed, please verify your credentials and try again');
+    }
+
     async function submitLogin(e) {
       e.preventDefault();
       var msg = document.getElementById('loginMsg');
       var btn = document.getElementById('loginBtn');
+      var accountVal = document.getElementById('loginAccount').value.trim();
+      var passwordVal = document.getElementById('loginPassword').value;
       msg.className = 'msg';
       msg.textContent = '';
+      if (!accountVal || !passwordVal) {
+        msg.textContent = tr('msgEmptyAccount', 'Please enter your account and password');
+        return false;
+      }
       btn.disabled = true;
       try {
         var res = await fetch('/auth/login', {
@@ -421,8 +462,8 @@
           credentials: 'same-origin',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            account: document.getElementById('loginAccount').value.trim(),
-            password: document.getElementById('loginPassword').value,
+            account: accountVal,
+            password: passwordVal,
             client_id: AUTH_CTX.clientId,
             redirect_uri: AUTH_CTX.redirectUri,
             state: AUTH_CTX.state,
@@ -431,9 +472,10 @@
             csrf_token: AUTH_CTX.csrfToken
           })
         });
-        var data = await res.json();
+        var data = {};
+        try { data = await res.json(); } catch (_) {}
         if (!res.ok || data.code !== 0) {
-          msg.textContent = data.message || tr('msgEmptyAccount', 'Login failed');
+          msg.textContent = resolveAuthErrorMessage(data, res.status, 'login');
           btn.disabled = false;
           return false;
         }
@@ -451,8 +493,18 @@
       e.preventDefault();
       var msg = document.getElementById('regMsg');
       var btn = document.getElementById('regBtn');
+      var usernameVal = document.getElementById('regUsername').value.trim();
+      var passwordVal = document.getElementById('regPassword').value;
       msg.className = 'msg';
       msg.textContent = '';
+      if (usernameVal.length < 3) {
+        msg.textContent = tr('msgShortUsername', 'Username must be at least 3 characters');
+        return false;
+      }
+      if (passwordVal.length < 6) {
+        msg.textContent = tr('msgShortPassword', 'Password must be at least 6 characters');
+        return false;
+      }
       btn.disabled = true;
       try {
         var res = await fetch('/auth/register', {
@@ -460,10 +512,10 @@
           credentials: 'same-origin',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            username: document.getElementById('regUsername').value.trim(),
+            username: usernameVal,
             phone: document.getElementById('regPhone').value.trim(),
             email: document.getElementById('regEmail').value.trim(),
-            password: document.getElementById('regPassword').value,
+            password: passwordVal,
             client_id: AUTH_CTX.clientId,
             redirect_uri: AUTH_CTX.redirectUri,
             state: AUTH_CTX.state,
@@ -472,9 +524,10 @@
             csrf_token: AUTH_CTX.csrfToken
           })
         });
-        var data = await res.json();
+        var data = {};
+        try { data = await res.json(); } catch (_) {}
         if (!res.ok || data.code !== 0) {
-          msg.textContent = data.message || tr('msgNetworkError', 'Registration failed');
+          msg.textContent = resolveAuthErrorMessage(data, res.status, 'register');
           btn.disabled = false;
           return false;
         }

@@ -361,54 +361,57 @@ type authSubmitReq struct {
 	CSRFToken     string `json:"csrf_token"`
 }
 
-func (s *Server) validateSubmitPreconditions(r *http.Request, req *authSubmitReq) (*store.ClientApp, int, string) {
+func (s *Server) validateSubmitPreconditions(r *http.Request, req *authSubmitReq) (*store.ClientApp, int, string, string) {
 	ck, err := r.Cookie(csrfCookieName)
 	if err != nil || req.CSRFToken == "" || subtle.ConstantTimeCompare([]byte(ck.Value), []byte(req.CSRFToken)) != 1 {
-		return nil, http.StatusForbidden, "页面会话已过期，请刷新后重试"
+		return nil, http.StatusForbidden, "csrf_expired", "页面会话已过期，请刷新后重试"
 	}
 	client, err := s.Store.GetClient(req.ClientID)
 	if err != nil {
-		return nil, http.StatusBadRequest, "无效的客户端标识"
+		return nil, http.StatusBadRequest, "invalid_client", "无效的客户端标识"
 	}
 	if !store.IsRedirectAllowed(client, req.RedirectURI) {
-		return nil, http.StatusBadRequest, "未授权的回调地址"
+		return nil, http.StatusBadRequest, "invalid_redirect", "未授权的回调地址"
 	}
 	if strings.TrimSpace(req.CodeChallenge) == "" {
-		return nil, http.StatusBadRequest, "缺少 PKCE code_challenge"
+		return nil, http.StatusBadRequest, "invalid_request", "缺少 PKCE code_challenge"
 	}
 	validatedScope, scopeOK := validateAndNormalizeScope(client, req.Scope)
 	if !scopeOK {
-		return nil, http.StatusBadRequest, "请求的 scope 超出客户端允许范围"
+		return nil, http.StatusBadRequest, "invalid_scope", "请求的 scope 超出客户端允许范围"
 	}
 	req.Scope = validatedScope
-	return client, 0, ""
+	return client, 0, "", ""
 }
 
 func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"code": 405, "message": "method not allowed"})
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"code": 405, "error": "method_not_allowed", "message": "method not allowed"})
 		return
 	}
 	var req authSubmitReq
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64*1024)).Decode(&req); err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]any{"code": 400, "message": "请求格式错误"})
+		writeJSON(w, http.StatusBadRequest, map[string]any{"code": 400, "error": "invalid_request", "message": "请求格式错误"})
 		return
 	}
-	client, status, errMsg := s.validateSubmitPreconditions(r, &req)
+	client, status, errCode, errMsg := s.validateSubmitPreconditions(r, &req)
 	if status != 0 {
-		writeJSON(w, status, map[string]any{"code": status, "message": errMsg})
+		writeJSON(w, status, map[string]any{"code": status, "error": errCode, "message": errMsg})
 		return
 	}
 
 	user, err := s.Store.AuthenticatePassword(r.Context(), req.Account, req.Password, clientIP(r))
 	if err != nil {
 		code := http.StatusUnauthorized
+		errType := "invalid_credentials"
 		if errors.Is(err, store.ErrRateLimited) {
 			code = http.StatusTooManyRequests
+			errType = "rate_limited"
 		} else if errors.Is(err, store.ErrAccountDisabled) {
 			code = http.StatusForbidden
+			errType = "account_disabled"
 		}
-		writeJSON(w, code, map[string]any{"code": code, "message": err.Error()})
+		writeJSON(w, code, map[string]any{"code": code, "error": errType, "message": err.Error()})
 		return
 	}
 
@@ -417,33 +420,36 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"code": 405, "message": "method not allowed"})
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"code": 405, "error": "method_not_allowed", "message": "method not allowed"})
 		return
 	}
 	var req authSubmitReq
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64*1024)).Decode(&req); err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]any{"code": 400, "message": "请求格式错误"})
+		writeJSON(w, http.StatusBadRequest, map[string]any{"code": 400, "error": "invalid_request", "message": "请求格式错误"})
 		return
 	}
-	client, status, errMsg := s.validateSubmitPreconditions(r, &req)
+	client, status, errCode, errMsg := s.validateSubmitPreconditions(r, &req)
 	if status != 0 {
-		writeJSON(w, status, map[string]any{"code": status, "message": errMsg})
+		writeJSON(w, status, map[string]any{"code": status, "error": errCode, "message": errMsg})
 		return
 	}
 	if !client.TemplateConfig.AllowRegister {
-		writeJSON(w, http.StatusForbidden, map[string]any{"code": 403, "message": "当前应用未开放自主注册"})
+		writeJSON(w, http.StatusForbidden, map[string]any{"code": 403, "error": "register_disabled", "message": "当前应用未开放自主注册"})
 		return
 	}
 
 	user, err := s.Store.RegisterUser(r.Context(), req.Username, req.Password, req.Phone, req.Email, req.Username, clientIP(r))
 	if err != nil {
 		code := http.StatusBadRequest
+		errType := "invalid_input"
 		if errors.Is(err, store.ErrUserExists) {
 			code = http.StatusConflict
+			errType = "user_exists"
 		} else if errors.Is(err, store.ErrRateLimited) {
 			code = http.StatusTooManyRequests
+			errType = "rate_limited"
 		}
-		writeJSON(w, code, map[string]any{"code": code, "message": err.Error()})
+		writeJSON(w, code, map[string]any{"code": code, "error": errType, "message": err.Error()})
 		return
 	}
 
@@ -563,7 +569,7 @@ func (s *Server) handleToken(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		s.Store.RecordAudit(r.Context(), user.ID, client.ClientID, "TOKEN_ISSUED", clientIP(r), "SUCCESS", "grant=authorization_code")
-		s.respondWithTokens(w, r.Context(), client, user, entry.SID, "", strings.Contains(entry.Scope, "offline_access"))
+		s.respondWithTokens(w, r.Context(), client, user, entry.SID, "", entry.Scope, hasScope(entry.Scope, "offline_access"))
 
 	case "refresh_token":
 		newRT, uid, sid, err := s.Store.RotateRefreshToken(r.Context(), req.RefreshToken, client.ClientID, time.Duration(client.RefreshTTLSec)*time.Second)
@@ -580,23 +586,51 @@ func (s *Server) handleToken(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "access_denied"})
 			return
 		}
-		s.respondWithTokens(w, r.Context(), client, user, sid, newRT, true)
+		refreshScope := ""
+		for _, sc := range client.AllowedScopes {
+			if strings.TrimSpace(sc) == "openid" {
+				refreshScope = "openid"
+				break
+			}
+		}
+		s.respondWithTokens(w, r.Context(), client, user, sid, newRT, refreshScope, true)
 
 	default:
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "unsupported_grant_type"})
 	}
 }
 
-func (s *Server) respondWithTokens(w http.ResponseWriter, ctx context.Context, client *store.ClientApp, user *store.AuthUser, sid, preIssuedRT string, issueRT bool) {
+func hasScope(scopeStr, target string) bool {
+	for _, f := range strings.Fields(scopeStr) {
+		if f == target {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *Server) respondWithTokens(w http.ResponseWriter, ctx context.Context, client *store.ClientApp, user *store.AuthUser, sid, preIssuedRT, scope string, issueRT bool) {
 	jti, _ := authcrypto.RandomURLSafe(12)
 	accessTTL := time.Duration(client.AccessTTLSec) * time.Second
 	if accessTTL <= 0 {
 		accessTTL = 15 * time.Minute
 	}
-	accessTok, err := s.Keys.SignAccessToken(user.ID, client.ClientID, sid, jti, user.DisplayName, user.Email, user.Role, accessTTL)
+	var legacyID int64
+	if user.LegacyOneID != nil {
+		legacyID = *user.LegacyOneID
+	}
+	accessTok, err := s.Keys.SignAccessToken(user.ID, client.ClientID, sid, jti, user.DisplayName, user.Email, user.Role, accessTTL, legacyID)
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "server_error"})
 		return
+	}
+	var idTok string
+	if hasScope(scope, "openid") {
+		idTok, err = s.Keys.SignIDToken(user.ID, client.ClientID, user.DisplayName, user.Email, legacyID, accessTTL)
+		if err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "server_error"})
+			return
+		}
 	}
 	rt := preIssuedRT
 	if rt == "" && issueRT {
@@ -607,16 +641,23 @@ func (s *Server) respondWithTokens(w http.ResponseWriter, ctx context.Context, c
 		}
 	}
 	w.Header().Set("Cache-Control", "no-store")
+	userPayload := map[string]any{
+		"sub":   user.ID,
+		"name":  user.DisplayName,
+		"email": user.Email,
+		"role":  user.Role,
+	}
+	if legacyID > 0 {
+		userPayload["legacy_oneid_id"] = legacyID
+	}
 	resp := map[string]any{
 		"token_type":   "Bearer",
 		"access_token": accessTok,
 		"expires_in":   int(accessTTL.Seconds()),
-		"user": map[string]any{
-			"sub":   user.ID,
-			"name":  user.DisplayName,
-			"email": user.Email,
-			"role":  user.Role,
-		},
+		"user":         userPayload,
+	}
+	if idTok != "" {
+		resp["id_token"] = idTok
 	}
 	if rt != "" {
 		resp["refresh_token"] = rt
@@ -634,6 +675,13 @@ func (s *Server) requireBearerUser(w http.ResponseWriter, r *http.Request) (*sto
 	if err != nil {
 		writeJSON(w, http.StatusUnauthorized, map[string]any{"code": 401, "error": "invalid_token", "message": "登录会话已失效，请重新登录"})
 		return nil, false
+	}
+	if sid := strings.TrimSpace(claims.SID); sid != "" {
+		uid, active := s.Store.ValidateSSOSession(r.Context(), sid)
+		if !active || uid != claims.Subject {
+			writeJSON(w, http.StatusUnauthorized, map[string]any{"code": 401, "error": "invalid_token", "message": "登录会话已注销或过期，请重新登录"})
+			return nil, false
+		}
 	}
 	user, err := s.Store.GetUserByID(r.Context(), claims.Subject)
 	if err != nil || user.Status != 1 {
@@ -696,7 +744,11 @@ func (s *Server) handleProfile(w http.ResponseWriter, r *http.Request) {
 	dn := nonEmpty(body.DisplayName, body.Name)
 	updated, err := s.Store.UpdateProfile(r.Context(), user.ID, dn, body.Email, body.Phone, clientIP(r))
 	if err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]any{"code": 400, "message": err.Error()})
+		code := http.StatusBadRequest
+		if errors.Is(err, store.ErrUserExists) {
+			code = http.StatusConflict
+		}
+		writeJSON(w, code, map[string]any{"code": code, "message": err.Error()})
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
@@ -761,6 +813,10 @@ func (s *Server) handleDeleteAccount(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"code": 400, "message": "请输入当前登录密码以确认注销"})
 		return
 	}
+	if !strings.EqualFold(strings.TrimSpace(body.Confirm), "DELETE") {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"code": 400, "message": "请输入 DELETE 以确认永久注销账号"})
+		return
+	}
 	if err := s.Store.DeleteAccount(r.Context(), user.ID, body.Password, clientIP(r)); err != nil {
 		code := http.StatusBadRequest
 		if errors.Is(err, store.ErrInvalidCreds) {
@@ -782,8 +838,18 @@ func (s *Server) handleDeleteAccount(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
-	if ck, err := r.Cookie(ssoCookieName); err == nil && ck.Value != "" {
-		s.Store.RevokeSession(r.Context(), ck.Value)
+	if s.Store != nil {
+		if ck, err := r.Cookie(ssoCookieName); err == nil && ck.Value != "" {
+			s.Store.RevokeSession(r.Context(), ck.Value)
+		}
+		if s.Keys != nil {
+			hdr := strings.TrimSpace(r.Header.Get("Authorization"))
+			if strings.HasPrefix(hdr, "Bearer ") {
+				if claims, err := s.Keys.VerifyAccessToken(strings.TrimSpace(strings.TrimPrefix(hdr, "Bearer "))); err == nil && strings.TrimSpace(claims.SID) != "" {
+					s.Store.RevokeSession(r.Context(), strings.TrimSpace(claims.SID))
+				}
+			}
+		}
 	}
 	http.SetCookie(w, &http.Cookie{
 		Name:     ssoCookieName,

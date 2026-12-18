@@ -34,8 +34,14 @@ func CanonicalSystems() []CanonicalSystemMeta {
 		{Key: "cleardiff", Name: "明镜比对 ClearDiff", Category: "研发比对", Order: 70},
 		{Key: "ultrawall", Name: "极境超壁 UltraWall", Category: "桌面美化", Order: 80},
 		{Key: "arcshell", Name: "ArcShell 运维终端", Category: "运维终端", Order: 90},
+		{Key: "purezip", Name: "PureZip 纯净压缩", Category: "效率工具", Order: 92},
+		{Key: "purepdf", Name: "澄阅 PDF (PurePDF)", Category: "效率工具", Order: 94},
+		{Key: "swiftdisk", Name: "迅盘管家 SwiftDisk", Category: "效率工具", Order: 96},
+		{Key: "apiforge", Name: "棱镜接口 ApiForge", Category: "研发工具", Order: 98},
+		{Key: "companion", Name: "FWPT Companion 浏览器伴侣", Category: "浏览器扩展", Order: 99},
 		{Key: "party_game", Name: "聚会桌游吧", Category: "互动娱乐", Order: 100},
 		{Key: "arrow_game", Name: "箭头消消乐", Category: "互动娱乐", Order: 110},
+		{Key: "ndnf", Name: "深渊契约 NDNF", Category: "互动娱乐", Order: 115},
 		{Key: "arrowchime", Name: "箭弦清音 ArrowChime", Category: "互动娱乐", Order: 120},
 		{Key: "sanguo_td", Name: "烽火三国：阵防奇谋", Category: "互动娱乐", Order: 130},
 		{Key: "tools", Name: "开发者工具箱", Category: "效率工具", Order: 140},
@@ -63,7 +69,7 @@ func NormalizeSystemKey(raw string) string {
 	case low == "pacer" || low == "pacer-web" || low == "pacer-ide" || low == "pacergrip" ||
 		strings.Contains(low, "pacersql") || strings.Contains(s, "稳骥"):
 		return "pacer"
-	case low == "seahorse" || low == "seahorse-web" || low == "seahorse-app" || strings.Contains(s, "海马"):
+	case low == "seahorse" || low == "seahorse-web" || low == "seahorse-app" || low == "seahorse-desktop" || strings.Contains(s, "海马"):
 		return "seahorse"
 	case low == "wm_erp" || low == "wmerp" || low == "wmerp-web" || low == "wm-erp" || low == "zebra" ||
 		strings.Contains(s, "斑马") || strings.Contains(low, "erp"):
@@ -80,10 +86,22 @@ func NormalizeSystemKey(raw string) string {
 		return "ultrawall"
 	case low == "arcshell" || low == "arcshell-desktop" || strings.Contains(low, "arcshell"):
 		return "arcshell"
+	case low == "purezip" || low == "purezip-desktop" || strings.Contains(s, "纯净压缩"):
+		return "purezip"
+	case low == "purepdf" || low == "purepdf-desktop" || strings.Contains(s, "澄阅"):
+		return "purepdf"
+	case low == "swiftdisk" || low == "swiftdisk-desktop" || strings.Contains(s, "迅盘"):
+		return "swiftdisk"
+	case low == "apiforge" || low == "apiforge-desktop" || strings.Contains(s, "棱镜接口"):
+		return "apiforge"
+	case low == "companion" || low == "fwpt-companion" || strings.Contains(low, "companion") || strings.Contains(s, "浏览器伴侣"):
+		return "companion"
 	case low == "party_game" || low == "party-game" || low == "party" || strings.Contains(s, "桌游") || strings.Contains(s, "聚会"):
 		return "party_game"
 	case low == "arrow_game" || low == "arrow-game" || low == "arrowturns" || strings.Contains(s, "消消乐"):
 		return "arrow_game"
+	case low == "ndnf" || low == "ndnf-web" || strings.Contains(s, "深渊契约"):
+		return "ndnf"
 	case low == "arrowchime" || low == "arrowchime-app" || strings.Contains(s, "箭弦") || strings.Contains(s, "清音"):
 		return "arrowchime"
 	case low == "sanguo_td" || low == "sanguo-td" || strings.Contains(s, "三国"):

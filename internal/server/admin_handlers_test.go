@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 )
 
 func TestAdminRoutesRequireAuth(t *testing.T) {
@@ -45,6 +46,36 @@ func TestAdminRoutesRequireAuth(t *testing.T) {
 		if rec2.Code != http.StatusForbidden {
 			t.Errorf("%s %s invalid token: want 403, got %d", ep.method, ep.path, rec2.Code)
 		}
+	}
+}
+
+func TestAdminRequireSuperAdmin_RejectsRevokedSession(t *testing.T) {
+	srv, handler, inst := newTestServer(t)
+	ctx := context.Background()
+
+	adminUser, err := srv.Store.RegisterUser(ctx, "root_admin", "AdminPass123", "13900009999", "admin@fwpt.cn", "Admin", "127.0.0.1")
+	if err != nil {
+		t.Fatalf("RegisterUser: %v", err)
+	}
+	inst.SetUserRole(adminUser.ID, "SUPER_ADMIN")
+
+	sid, err := srv.Store.CreateSSOSession(ctx, adminUser.ID, "127.0.0.1", "TestUA", time.Hour)
+	if err != nil {
+		t.Fatalf("CreateSSOSession: %v", err)
+	}
+	tok, err := srv.Keys.SignAccessToken(adminUser.ID, "fwpt-portal", sid, "jti_adm", adminUser.DisplayName, adminUser.Email, "SUPER_ADMIN", 15*time.Minute)
+	if err != nil {
+		t.Fatalf("SignAccessToken: %v", err)
+	}
+
+	srv.Store.RevokeSession(ctx, sid)
+
+	req := httptest.NewRequest(http.MethodGet, "/auth/admin/clients", nil)
+	req.Header.Set("Authorization", "Bearer "+tok)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("revoked admin session want 401, got %d: %s", rec.Code, rec.Body.String())
 	}
 }
 
