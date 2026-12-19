@@ -201,6 +201,82 @@
     }
     .footer a:hover { text-decoration: underline; }
     .hidden { display: none; }
+    .tabs { flex-wrap: wrap; }
+    .tab { white-space: nowrap; }
+    .qr-pane {
+      text-align: center;
+      padding: 6px 4px 4px;
+    }
+    .qr-frame {
+      position: relative;
+      width: 204px;
+      height: 204px;
+      margin: 6px auto 14px;
+      border-radius: 14px;
+      border: 1px solid var(--border);
+      background: #ffffff;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      box-shadow: 0 6px 20px rgba(15, 23, 42, 0.06);
+      overflow: hidden;
+    }
+    .qr-frame.wx { border-color: rgba(7, 193, 96, 0.35); }
+    .qr-frame.ali { border-color: rgba(22, 119, 255, 0.35); }
+    .qr-frame img, .qr-frame canvas {
+      display: block;
+      width: 184px;
+      height: 184px;
+    }
+    .qr-mask {
+      position: absolute;
+      inset: 0;
+      background: rgba(255, 255, 255, 0.92);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      padding: 14px;
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--text);
+    }
+    .qr-mask.hidden { display: none; }
+    .qr-refresh {
+      border: 0;
+      border-radius: 8px;
+      padding: 7px 14px;
+      font-size: 12.5px;
+      font-weight: 600;
+      color: #fff;
+      background: var(--brand);
+      cursor: pointer;
+    }
+    .qr-status {
+      font-size: 13px;
+      font-weight: 600;
+      color: #334155;
+      margin: 4px 0 6px;
+      min-height: 20px;
+    }
+    .qr-status.ok { color: var(--ok); }
+    .qr-status.warn { color: var(--danger); }
+    .qr-hint {
+      font-size: 12px;
+      color: var(--muted);
+      line-height: 1.55;
+      margin: 0 0 10px;
+    }
+    .qr-direct {
+      display: inline-block;
+      margin-top: 4px;
+      font-size: 12.5px;
+      font-weight: 600;
+      color: #1677ff;
+      text-decoration: none;
+    }
+    .qr-direct:hover { text-decoration: underline; }
   </style>
 </head>
 <body>
@@ -215,10 +291,18 @@
     </header>
 
     <section class="body">
-      {{if .AllowRegister}}
+      {{if or .AllowRegister .WeChatEnabled .AlipayEnabled}}
       <div class="tabs">
         <button type="button" class="tab active" id="tabLogin" data-i18n="tabLogin" onclick="switchMode('login')">账号登录</button>
+        {{if .WeChatEnabled}}
+        <button type="button" class="tab" id="tabWeChat" data-i18n="tabWeChat" onclick="switchMode('wechat')">微信扫码</button>
+        {{end}}
+        {{if .AlipayEnabled}}
+        <button type="button" class="tab" id="tabAlipay" data-i18n="tabAlipay" onclick="switchMode('alipay')">支付宝扫码</button>
+        {{end}}
+        {{if .AllowRegister}}
         <button type="button" class="tab" id="tabReg" data-i18n="tabRegister" onclick="switchMode('register')">注册新通行证</button>
+        {{end}}
       </div>
       {{end}}
 
@@ -234,6 +318,36 @@
         <div class="msg" id="loginMsg"></div>
         <button class="btn" id="loginBtn" type="submit" data-i18n="btnLogin">登录并授权进入</button>
       </form>
+
+      {{if .WeChatEnabled}}
+      <div id="wxQrPane" class="qr-pane hidden">
+        <div class="qr-frame wx">
+          <img id="wxQrImg" class="hidden" alt="微信扫码登录">
+          <canvas id="wxQrCanvas" class="hidden"></canvas>
+          <div id="wxQrMask" class="qr-mask hidden">
+            <span id="wxQrMaskText">二维码已过期</span>
+            <button type="button" class="qr-refresh" onclick="startQrLogin('wechat')" data-i18n="btnQrRefresh">刷新二维码</button>
+          </div>
+        </div>
+        <div class="qr-status" id="wxQrStatus" data-i18n="msgQrWeChatWait">请使用微信「扫一扫」登录</div>
+        <p class="qr-hint" data-i18n="hintQrWeChat">扫码后将在微信小程序中确认身份；首次使用可一键绑定已有 OneID 或创建新通行证。</p>
+      </div>
+      {{end}}
+
+      {{if .AlipayEnabled}}
+      <div id="aliQrPane" class="qr-pane hidden">
+        <div class="qr-frame ali">
+          <canvas id="aliQrCanvas"></canvas>
+          <div id="aliQrMask" class="qr-mask hidden">
+            <span id="aliQrMaskText">二维码已过期</span>
+            <button type="button" class="qr-refresh" onclick="startQrLogin('alipay')" data-i18n="btnQrRefresh">刷新二维码</button>
+          </div>
+        </div>
+        <div class="qr-status" id="aliQrStatus" data-i18n="msgQrAlipayWait">请使用支付宝「扫一扫」登录</div>
+        <p class="qr-hint" data-i18n="hintQrAlipay">打开手机支付宝扫一扫并点击确认授权；首次使用支持与 OneID 通行证一对一绑定。</p>
+        <a id="aliDirectLink" class="qr-direct hidden" href="#" data-i18n="linkAlipayDirect">或直接打开支付宝网页登录 →</a>
+      </div>
+      {{end}}
 
       {{if .AllowRegister}}
       <form id="regForm" class="hidden" onsubmit="return submitRegister(event)">
@@ -269,6 +383,9 @@
     </footer>
   </main>
 
+  {{if or .WeChatEnabled .AlipayEnabled}}
+  <script src="/auth/sdk/fwpt-qr.js"></script>
+  {{end}}
   <script>
     var AUTH_CTX = {
       appName: (document.querySelector('.hero h1') && document.querySelector('.hero h1').textContent) || 'FWPT',
@@ -389,22 +506,153 @@
       changeAuthLocale(detectInitialAuthLocale(), false);
     })();
 
+    var activeQrPollTimer = null;
+    var activeQrProvider = '';
+    var activeQrTicket = '';
+
+    function stopQrPolling() {
+      if (activeQrPollTimer) {
+        clearInterval(activeQrPollTimer);
+        activeQrPollTimer = null;
+      }
+      activeQrProvider = '';
+      activeQrTicket = '';
+    }
+
+    function setQrState(provider, text, cls, showMask, maskText) {
+      var prefix = provider === 'alipay' ? 'ali' : 'wx';
+      var st = document.getElementById(prefix + 'QrStatus');
+      var mk = document.getElementById(prefix + 'QrMask');
+      var mkt = document.getElementById(prefix + 'QrMaskText');
+      if (st) {
+        st.textContent = text;
+        st.className = 'qr-status' + (cls ? (' ' + cls) : '');
+      }
+      if (mk) {
+        if (showMask) mk.classList.remove('hidden');
+        else mk.classList.add('hidden');
+      }
+      if (mkt && maskText) {
+        mkt.textContent = maskText;
+      }
+    }
+
+    async function startQrLogin(provider) {
+      stopQrPolling();
+      activeQrProvider = provider;
+      var endpoint = provider === 'alipay' ? '/auth/alipay/qr/create' : '/auth/wechat/qr/create';
+      var statusBase = provider === 'alipay' ? '/auth/alipay/qr/status' : '/auth/wechat/qr/status';
+      setQrState(provider, tr('msgQrLoading', '正在生成安全二维码...'), '', false);
+      try {
+        var res = await fetch(endpoint, {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            client_id: AUTH_CTX.clientId,
+            redirect_uri: AUTH_CTX.redirectUri,
+            state: AUTH_CTX.state,
+            code_challenge: AUTH_CTX.codeChallenge,
+            scope: AUTH_CTX.scope,
+            csrf_token: AUTH_CTX.csrfToken
+          })
+        });
+        var data = {};
+        try { data = await res.json(); } catch (_) {}
+        if (!res.ok || data.code !== 0 || !data.ticket) {
+          var errMsg = resolveAuthErrorMessage(data, res.status, 'login');
+          setQrState(provider, errMsg, 'warn', true, errMsg);
+          return;
+        }
+        if (activeQrProvider !== provider) return;
+        activeQrTicket = data.ticket;
+
+        if (provider === 'wechat') {
+          var imgEl = document.getElementById('wxQrImg');
+          var cvEl = document.getElementById('wxQrCanvas');
+          if (data.qr_image_data_url && imgEl) {
+            imgEl.src = data.qr_image_data_url;
+            imgEl.classList.remove('hidden');
+            if (cvEl) cvEl.classList.add('hidden');
+          } else if (data.qr_content && cvEl && window.FWPTQr) {
+            if (imgEl) imgEl.classList.add('hidden');
+            cvEl.classList.remove('hidden');
+            window.FWPTQr.renderToCanvas(cvEl, data.qr_content, { size: 184, fg: '#065f46' });
+          }
+          setQrState('wechat', tr('msgQrWeChatWait', '请使用微信「扫一扫」登录'), '', false);
+        } else {
+          var aliCv = document.getElementById('aliQrCanvas');
+          if (data.qr_content && aliCv && window.FWPTQr) {
+            window.FWPTQr.renderToCanvas(aliCv, data.qr_content, { size: 184, fg: '#0958d9' });
+          }
+          var directEl = document.getElementById('aliDirectLink');
+          if (directEl && data.direct_url) {
+            directEl.href = data.direct_url;
+            directEl.classList.remove('hidden');
+          }
+          setQrState('alipay', tr('msgQrAlipayWait', '请使用支付宝「扫一扫」登录'), '', false);
+        }
+
+        var thisTicket = data.ticket;
+        activeQrPollTimer = setInterval(async function () {
+          if (activeQrProvider !== provider || activeQrTicket !== thisTicket) return;
+          if (document.hidden) return;
+          try {
+            var pRes = await fetch(statusBase + '?ticket=' + encodeURIComponent(thisTicket), {
+              credentials: 'same-origin',
+              cache: 'no-store'
+            });
+            var pData = {};
+            try { pData = await pRes.json(); } catch (_) {}
+            if (activeQrTicket !== thisTicket) return;
+            if (pData.status === 'scanned') {
+              setQrState(provider, tr('msgQrScanned', '✓ 已扫码，请在手机端确认登录'), 'ok', false);
+            } else if (pData.status === 'confirmed' && pData.redirect_to) {
+              stopQrPolling();
+              setQrState(provider, tr('msgLoginSuccess', '登录成功，正在跳转授权回调...'), 'ok', false);
+              window.location.href = pData.redirect_to;
+            } else if (pData.status === 'canceled') {
+              stopQrPolling();
+              setQrState(provider, tr('msgQrCanceled', '已在手机端取消登录'), 'warn', true, tr('msgQrCanceled', '已取消，点击刷新'));
+            } else if (pData.status === 'expired') {
+              stopQrPolling();
+              setQrState(provider, tr('msgQrExpired', '二维码已过期，请刷新重试'), 'warn', true, tr('msgQrExpired', '二维码已过期'));
+            }
+          } catch (_) {}
+        }, 2000);
+      } catch (err) {
+        setQrState(provider, tr('msgNetworkError', '网络请求失败，请重试'), 'warn', true, tr('msgNetworkError', '网络异常'));
+      }
+    }
+
     function switchMode(mode) {
-      var lf = document.getElementById('loginForm');
-      var rf = document.getElementById('regForm');
-      var tl = document.getElementById('tabLogin');
-      var trBtn = document.getElementById('tabReg');
-      if (!rf) return;
-      if (mode === 'register') {
-        lf.classList.add('hidden');
-        rf.classList.remove('hidden');
-        tl.classList.remove('active');
-        trBtn.classList.add('active');
+      var panels = {
+        login: document.getElementById('loginForm'),
+        wechat: document.getElementById('wxQrPane'),
+        alipay: document.getElementById('aliQrPane'),
+        register: document.getElementById('regForm')
+      };
+      var tabs = {
+        login: document.getElementById('tabLogin'),
+        wechat: document.getElementById('tabWeChat'),
+        alipay: document.getElementById('tabAlipay'),
+        register: document.getElementById('tabReg')
+      };
+      if (!panels[mode]) mode = 'login';
+      for (var k in panels) {
+        if (panels[k]) {
+          if (k === mode) panels[k].classList.remove('hidden');
+          else panels[k].classList.add('hidden');
+        }
+        if (tabs[k]) {
+          if (k === mode) tabs[k].classList.add('active');
+          else tabs[k].classList.remove('active');
+        }
+      }
+      if (mode === 'wechat' || mode === 'alipay') {
+        startQrLogin(mode);
       } else {
-        rf.classList.add('hidden');
-        lf.classList.remove('hidden');
-        trBtn.classList.remove('active');
-        tl.classList.add('active');
+        stopQrPolling();
       }
     }
 

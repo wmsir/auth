@@ -1,0 +1,289 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
+  <title>关联 FWPT OneID 通行证</title>
+  <style>
+    :root {
+      --brand: {{.BrandColor}};
+      --grad: {{.BrandGrad}};
+      --bg: #f1f5f9;
+      --card: #ffffff;
+      --text: #0f172a;
+      --muted: #64748b;
+      --border: #e2e8f0;
+      --danger: #dc2626;
+      --ok: #059669;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 20px 14px;
+    }
+    .card {
+      width: 100%;
+      max-width: 420px;
+      background: var(--card);
+      border-radius: 18px;
+      border: 1px solid var(--border);
+      box-shadow: 0 18px 44px rgba(15, 23, 42, 0.10);
+      overflow: hidden;
+    }
+    .hero {
+      padding: 24px 22px 20px;
+      background: var(--brand);
+      background: var(--grad);
+      color: #fff;
+    }
+    .badge {
+      display: inline-block;
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+      background: rgba(255,255,255,0.2);
+      margin-bottom: 10px;
+    }
+    .hero h1 { margin: 0; font-size: 20px; line-height: 1.35; }
+    .hero p { margin: 6px 0 0; font-size: 13px; opacity: 0.92; line-height: 1.5; }
+    .body { padding: 20px 22px 22px; }
+    .tip {
+      background: #eff6ff;
+      border: 1px solid #bfdbfe;
+      color: #1e40af;
+      border-radius: 10px;
+      padding: 10px 12px;
+      font-size: 12.5px;
+      line-height: 1.55;
+      margin-bottom: 16px;
+    }
+    .tabs {
+      display: flex;
+      gap: 6px;
+      background: #f1f5f9;
+      padding: 4px;
+      border-radius: 10px;
+      margin-bottom: 16px;
+    }
+    .tab {
+      flex: 1;
+      border: 0;
+      background: transparent;
+      padding: 9px 8px;
+      border-radius: 8px;
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--muted);
+      cursor: pointer;
+    }
+    .tab.active {
+      background: #fff;
+      color: var(--text);
+      box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08);
+    }
+    .field { margin-bottom: 13px; }
+    .field label {
+      display: block;
+      font-size: 12.5px;
+      font-weight: 600;
+      color: #334155;
+      margin-bottom: 5px;
+    }
+    .field input {
+      width: 100%;
+      padding: 11px 12px;
+      border: 1px solid #cbd5e1;
+      border-radius: 10px;
+      font-size: 14px;
+      outline: none;
+    }
+    .field input:focus {
+      border-color: var(--brand);
+      box-shadow: 0 0 0 3px rgba(22, 119, 255, 0.14);
+    }
+    .btn {
+      width: 100%;
+      border: 0;
+      border-radius: 10px;
+      padding: 12px 16px;
+      font-size: 15px;
+      font-weight: 600;
+      color: #fff;
+      background: var(--brand);
+      background: var(--grad);
+      cursor: pointer;
+      margin-top: 6px;
+    }
+    .btn:disabled { opacity: 0.65; cursor: wait; }
+    .msg {
+      min-height: 20px;
+      font-size: 13px;
+      margin: 8px 0 4px;
+      color: var(--danger);
+      line-height: 1.45;
+    }
+    .msg.ok { color: var(--ok); font-weight: 600; }
+    .hidden { display: none; }
+    .done-box {
+      text-align: center;
+      padding: 18px 8px 6px;
+    }
+    .done-icon {
+      width: 56px;
+      height: 56px;
+      border-radius: 50%;
+      background: #ecfdf5;
+      color: #059669;
+      font-size: 28px;
+      line-height: 56px;
+      margin: 0 auto 12px;
+    }
+    .done-box h2 { margin: 0 0 8px; font-size: 18px; }
+    .done-box p { margin: 0; font-size: 13.5px; color: var(--muted); line-height: 1.6; }
+  </style>
+</head>
+<body>
+  <main class="card">
+    <header class="hero">
+      <div class="badge">{{.ProviderBadge}}</div>
+      <h1>首次使用{{.ProviderName}}登录「{{.AppName}}」</h1>
+      <p>当前{{.ProviderName}}账号（{{.Nickname}}）尚未关联 OneID 通行证，请选择绑定方式，后续扫码即可一步秒登。</p>
+    </header>
+    <section class="body">
+      <div id="formWrap">
+        <div class="tip">
+          为确保跨端数据完全一致，每个{{.ProviderName}}账号与 OneID 通行证实行<strong>严格一对一绑定</strong>，绝不会误合并或覆盖他人数据。
+        </div>
+
+        {{if .AllowRegister}}
+        <div class="tabs">
+          <button type="button" class="tab active" id="tabBind" onclick="switchBindMode('bind')">绑定已有 OneID</button>
+          <button type="button" class="tab" id="tabReg" onclick="switchBindMode('register')">一键创建新账号</button>
+        </div>
+        {{end}}
+
+        <form id="bindForm" onsubmit="return submitBind(event, 'bind')">
+          <div class="field">
+            <label for="bindAccount">已有 OneID 账号 / 手机号 / 邮箱</label>
+            <input id="bindAccount" type="text" autocomplete="username" placeholder="请输入您在网页或客户端使用的账号" required>
+          </div>
+          <div class="field">
+            <label for="bindPassword">登录密码</label>
+            <input id="bindPassword" type="password" autocomplete="current-password" placeholder="请输入该通行证密码" required>
+          </div>
+          <div class="msg" id="bindMsg"></div>
+          <button class="btn" id="bindBtn" type="submit">{{if .IsQRMode}}确认一对一绑定并登录电脑端{{else}}确认一对一绑定并登录{{end}}</button>
+        </form>
+
+        {{if .AllowRegister}}
+        <form id="regForm" class="hidden" onsubmit="return submitBind(event, 'register')">
+          <div class="field">
+            <label for="regName">显示昵称（选填）</label>
+            <input id="regName" type="text" maxlength="64" placeholder="如：张先生、妈妈手机" value="{{.Nickname}}">
+          </div>
+          <div class="msg" id="regMsg"></div>
+          <button class="btn" id="regBtn" type="submit">{{if .IsQRMode}}创建新 OneID 并登录电脑端{{else}}创建新 OneID 并立即进入{{end}}</button>
+        </form>
+        {{end}}
+      </div>
+
+      <div id="doneBox" class="done-box hidden">
+        <div class="done-icon">✓</div>
+        <h2>绑定并登录成功</h2>
+        <p id="doneText">电脑端正在自动进入应用，您可以直接关闭当前页面。</p>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    var BIND_CTX = {
+      bindTicket: {{.BindTicketJS}},
+      csrfToken: {{.CSRFTokenJS}},
+      nickname: {{.NicknameJS}}
+    };
+
+    function switchBindMode(mode) {
+      var bf = document.getElementById('bindForm');
+      var rf = document.getElementById('regForm');
+      var tb = document.getElementById('tabBind');
+      var tr = document.getElementById('tabReg');
+      if (!rf) return;
+      if (mode === 'register') {
+        bf.classList.add('hidden');
+        rf.classList.remove('hidden');
+        tb.classList.remove('active');
+        tr.classList.add('active');
+      } else {
+        rf.classList.add('hidden');
+        bf.classList.remove('hidden');
+        tr.classList.remove('active');
+        tb.classList.add('active');
+      }
+    }
+
+    async function submitBind(e, mode) {
+      e.preventDefault();
+      var msg = document.getElementById(mode === 'register' ? 'regMsg' : 'bindMsg');
+      var btn = document.getElementById(mode === 'register' ? 'regBtn' : 'bindBtn');
+      msg.className = 'msg';
+      msg.textContent = '';
+
+      var payload = {
+        bind_ticket: BIND_CTX.bindTicket,
+        csrf_token: BIND_CTX.csrfToken,
+        mode: mode
+      };
+      if (mode === 'bind') {
+        payload.account = document.getElementById('bindAccount').value.trim();
+        payload.password = document.getElementById('bindPassword').value;
+        if (!payload.account || !payload.password) {
+          msg.textContent = '请输入账号和密码';
+          return false;
+        }
+      } else {
+        payload.display_name = (document.getElementById('regName').value || '').trim();
+      }
+
+      btn.disabled = true;
+      try {
+        var res = await fetch('/auth/oauth/complete-bind', {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload)
+        });
+        var data = {};
+        try { data = await res.json(); } catch (_) {}
+        if (!res.ok || data.code !== 0) {
+          msg.textContent = (data && data.message) || '操作失败，请核对信息后重试';
+          btn.disabled = false;
+          return false;
+        }
+        if (data.redirect_to) {
+          msg.className = 'msg ok';
+          msg.textContent = '绑定成功，正在进入应用...';
+          window.location.href = data.redirect_to;
+          return false;
+        }
+        document.getElementById('formWrap').classList.add('hidden');
+        document.getElementById('doneBox').classList.remove('hidden');
+        if (data.message) {
+          document.getElementById('doneText').textContent = data.message;
+        }
+      } catch (err) {
+        msg.textContent = '网络请求失败，请检查网络后重试';
+        btn.disabled = false;
+      }
+      return false;
+    }
+  </script>
+</body>
+</html>

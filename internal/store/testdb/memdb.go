@@ -75,36 +75,53 @@ type auditRow struct {
 	Detail   string
 }
 
+type oauthBindingRow struct {
+	ID        int64
+	UserID    string
+	Provider  string
+	OpenID    string
+	UnionID   *string
+	Nickname  string
+	AvatarURL string
+	CreatedAt time.Time
+}
+
 type state struct {
-	nextCredID int64
-	clients    map[string]clientRow
-	users      map[string]userRow
-	creds      map[int64]credRow
-	sessions   map[string]sessionRow
-	refreshes  map[string]refreshRow
-	audits     []auditRow
+	nextCredID    int64
+	nextOAuthID   int64
+	clients       map[string]clientRow
+	users         map[string]userRow
+	creds         map[int64]credRow
+	sessions      map[string]sessionRow
+	refreshes     map[string]refreshRow
+	oauthBindings map[int64]oauthBindingRow
+	audits        []auditRow
 }
 
 func newState() *state {
 	return &state{
-		nextCredID: 1,
-		clients:    make(map[string]clientRow),
-		users:      make(map[string]userRow),
-		creds:      make(map[int64]credRow),
-		sessions:   make(map[string]sessionRow),
-		refreshes:  make(map[string]refreshRow),
+		nextCredID:    1,
+		nextOAuthID:   1,
+		clients:       make(map[string]clientRow),
+		users:         make(map[string]userRow),
+		creds:         make(map[int64]credRow),
+		sessions:      make(map[string]sessionRow),
+		refreshes:     make(map[string]refreshRow),
+		oauthBindings: make(map[int64]oauthBindingRow),
 	}
 }
 
 func (st *state) clone() *state {
 	cp := &state{
-		nextCredID: st.nextCredID,
-		clients:    make(map[string]clientRow, len(st.clients)),
-		users:      make(map[string]userRow, len(st.users)),
-		creds:      make(map[int64]credRow, len(st.creds)),
-		sessions:   make(map[string]sessionRow, len(st.sessions)),
-		refreshes:  make(map[string]refreshRow, len(st.refreshes)),
-		audits:     append([]auditRow(nil), st.audits...),
+		nextCredID:    st.nextCredID,
+		nextOAuthID:   st.nextOAuthID,
+		clients:       make(map[string]clientRow, len(st.clients)),
+		users:         make(map[string]userRow, len(st.users)),
+		creds:         make(map[int64]credRow, len(st.creds)),
+		sessions:      make(map[string]sessionRow, len(st.sessions)),
+		refreshes:     make(map[string]refreshRow, len(st.refreshes)),
+		oauthBindings: make(map[int64]oauthBindingRow, len(st.oauthBindings)),
+		audits:        append([]auditRow(nil), st.audits...),
 	}
 	for k, v := range st.clients {
 		cp.clients[k] = v
@@ -133,6 +150,14 @@ func (st *state) clone() *state {
 	}
 	for k, v := range st.refreshes {
 		cp.refreshes[k] = v
+	}
+	for k, v := range st.oauthBindings {
+		b := v
+		if v.UnionID != nil {
+			x := *v.UnionID
+			b.UnionID = &x
+		}
+		cp.oauthBindings[k] = b
 	}
 	return cp
 }
@@ -656,6 +681,77 @@ func (c *memConn) ExecContext(_ context.Context, query string, namedArgs []drive
 			affected = 1
 			return nil
 
+		case strings.HasPrefix(q, "insert into auth_oauth_binding"):
+			uid := argStr(args[0])
+			prov := argStr(args[1])
+			oid := argStr(args[2])
+			unid := argOptStr(args[3])
+			nick := argStr(args[4])
+			av := argStr(args[5])
+			for _, existing := range st.oauthBindings {
+				if existing.Provider == prov && existing.OpenID == oid {
+					return fmt.Errorf("Duplicate entry '%s-%s' for key 'uk_oauth_provider_openid'", prov, oid)
+				}
+				if existing.UserID == uid && existing.Provider == prov {
+					return fmt.Errorf("Duplicate entry '%s-%s' for key 'uk_oauth_user_provider'", uid, prov)
+				}
+			}
+			id := st.nextOAuthID
+			st.nextOAuthID++
+			st.oauthBindings[id] = oauthBindingRow{
+				ID:        id,
+				UserID:    uid,
+				Provider:  prov,
+				OpenID:    oid,
+				UnionID:   unid,
+				Nickname:  nick,
+				AvatarURL: av,
+				CreatedAt: time.Now(),
+			}
+			affected = 1
+			return nil
+
+		case strings.HasPrefix(q, "update auth_oauth_binding set"):
+			unid := argStr(args[0])
+			nick := argStr(args[1])
+			av := argStr(args[2])
+			id := argInt64(args[3])
+			if b, ok := st.oauthBindings[id]; ok {
+				if unid != "" {
+					u := unid
+					b.UnionID = &u
+				}
+				if nick != "" {
+					b.Nickname = nick
+				}
+				if av != "" {
+					b.AvatarURL = av
+				}
+				st.oauthBindings[id] = b
+				affected = 1
+			}
+			return nil
+
+		case strings.HasPrefix(q, "delete from auth_oauth_binding where user_id = ? and provider = ?"):
+			uid, prov := argStr(args[0]), argStr(args[1])
+			for id, b := range st.oauthBindings {
+				if b.UserID == uid && b.Provider == prov {
+					delete(st.oauthBindings, id)
+					affected++
+				}
+			}
+			return nil
+
+		case strings.HasPrefix(q, "delete from auth_oauth_binding where user_id = ?"):
+			uid := argStr(args[0])
+			for id, b := range st.oauthBindings {
+				if b.UserID == uid {
+					delete(st.oauthBindings, id)
+					affected++
+				}
+			}
+			return nil
+
 		default:
 			return fmt.Errorf("memdb unsupported exec: %s", q)
 		}
@@ -812,6 +908,123 @@ func (c *memConn) QueryContext(_ context.Context, query string, namedArgs []driv
 			var cnt int64
 			for _, cr := range st.creds {
 				if cr.UserID == uid && cr.CredType != ctype {
+					cnt++
+				}
+			}
+			result = &memRows{cols: []string{"cnt"}, data: [][]driver.Value{{cnt}}}
+			return nil
+
+		case q == "select count(*) from auth_credential where user_id = ? and secret_hash <> ''":
+			uid := argStr(args[0])
+			var cnt int64
+			for _, cr := range st.creds {
+				if cr.UserID == uid && cr.SecretHash != "" {
+					cnt++
+				}
+			}
+			result = &memRows{cols: []string{"cnt"}, data: [][]driver.Value{{cnt}}}
+			return nil
+
+		case q == "select id, user_id, provider, openid, unionid, nickname, avatar_url, created_at from auth_oauth_binding where provider = ? and openid = ?":
+			prov, oid := argStr(args[0]), argStr(args[1])
+			rows := [][]driver.Value{}
+			for _, b := range st.oauthBindings {
+				if b.Provider == prov && b.OpenID == oid {
+					var un any
+					if b.UnionID != nil {
+						un = *b.UnionID
+					}
+					rows = append(rows, []driver.Value{b.ID, b.UserID, b.Provider, b.OpenID, un, b.Nickname, b.AvatarURL, b.CreatedAt})
+					break
+				}
+			}
+			result = &memRows{cols: []string{"id", "user_id", "provider", "openid", "unionid", "nickname", "avatar_url", "created_at"}, data: rows}
+			return nil
+
+		case q == "select id, user_id, provider, openid, unionid, nickname, avatar_url, created_at from auth_oauth_binding where user_id = ? and provider = ?":
+			uid, prov := argStr(args[0]), argStr(args[1])
+			rows := [][]driver.Value{}
+			for _, b := range st.oauthBindings {
+				if b.UserID == uid && b.Provider == prov {
+					var un any
+					if b.UnionID != nil {
+						un = *b.UnionID
+					}
+					rows = append(rows, []driver.Value{b.ID, b.UserID, b.Provider, b.OpenID, un, b.Nickname, b.AvatarURL, b.CreatedAt})
+					break
+				}
+			}
+			result = &memRows{cols: []string{"id", "user_id", "provider", "openid", "unionid", "nickname", "avatar_url", "created_at"}, data: rows}
+			return nil
+
+		case q == "select id, user_id, provider, openid, unionid, nickname, avatar_url, created_at from auth_oauth_binding where user_id = ?":
+			uid := argStr(args[0])
+			rows := [][]driver.Value{}
+			for _, b := range st.oauthBindings {
+				if b.UserID == uid {
+					var un any
+					if b.UnionID != nil {
+						un = *b.UnionID
+					}
+					rows = append(rows, []driver.Value{b.ID, b.UserID, b.Provider, b.OpenID, un, b.Nickname, b.AvatarURL, b.CreatedAt})
+				}
+			}
+			result = &memRows{cols: []string{"id", "user_id", "provider", "openid", "unionid", "nickname", "avatar_url", "created_at"}, data: rows}
+			return nil
+
+		case q == "select id, user_id from auth_oauth_binding where provider = ? and openid = ? limit 1":
+			prov, oid := argStr(args[0]), argStr(args[1])
+			rows := [][]driver.Value{}
+			for _, b := range st.oauthBindings {
+				if b.Provider == prov && b.OpenID == oid {
+					rows = append(rows, []driver.Value{b.ID, b.UserID})
+					break
+				}
+			}
+			result = &memRows{cols: []string{"id", "user_id"}, data: rows}
+			return nil
+
+		case q == "select user_id from auth_oauth_binding where provider = ? and openid = ? limit 1":
+			prov, oid := argStr(args[0]), argStr(args[1])
+			rows := [][]driver.Value{}
+			for _, b := range st.oauthBindings {
+				if b.Provider == prov && b.OpenID == oid {
+					rows = append(rows, []driver.Value{b.UserID})
+					break
+				}
+			}
+			result = &memRows{cols: []string{"user_id"}, data: rows}
+			return nil
+
+		case q == "select openid from auth_oauth_binding where user_id = ? and provider = ? limit 1":
+			uid, prov := argStr(args[0]), argStr(args[1])
+			rows := [][]driver.Value{}
+			for _, b := range st.oauthBindings {
+				if b.UserID == uid && b.Provider == prov {
+					rows = append(rows, []driver.Value{b.OpenID})
+					break
+				}
+			}
+			result = &memRows{cols: []string{"openid"}, data: rows}
+			return nil
+
+		case q == "select id from auth_oauth_binding where user_id = ? and provider = ? limit 1":
+			uid, prov := argStr(args[0]), argStr(args[1])
+			rows := [][]driver.Value{}
+			for _, b := range st.oauthBindings {
+				if b.UserID == uid && b.Provider == prov {
+					rows = append(rows, []driver.Value{b.ID})
+					break
+				}
+			}
+			result = &memRows{cols: []string{"id"}, data: rows}
+			return nil
+
+		case q == "select count(*) from auth_oauth_binding where user_id = ? and provider <> ?":
+			uid, prov := argStr(args[0]), argStr(args[1])
+			var cnt int64
+			for _, b := range st.oauthBindings {
+				if b.UserID == uid && b.Provider != prov {
 					cnt++
 				}
 			}

@@ -34,5 +34,17 @@
   "msgRateLimited": "尝试次数过多，请 5 分钟后再试",
   "msgSessionExpired": "页面会话已过期，请刷新后重试",
   "msgUserExists": "该用户名、手机号或邮箱已被注册",
-  "msgRegisterDisabled": "当前应用未开放自主注册"
+  "msgRegisterDisabled": "当前应用未开放自主注册",
+  "tabWeChat": "微信扫码",
+  "tabAlipay": "支付宝扫码",
+  "btnQrRefresh": "刷新二维码",
+  "msgQrLoading": "正在生成安全二维码...",
+  "msgQrWeChatWait": "请使用微信「扫一扫」登录",
+  "hintQrWeChat": "扫码后将在微信小程序中确认身份；首次使用可一键绑定已有 OneID 或创建新通行证。",
+  "msgQrAlipayWait": "请使用支付宝「扫一扫」登录",
+  "hintQrAlipay": "打开手机支付宝扫一扫并点击确认授权；首次使用支持与 OneID 通行证一对一绑定。",
+  "linkAlipayDirect": "或直接打开支付宝网页登录 →",
+  "msgQrScanned": "✓ 已扫码，请在手机端确认登录",
+  "msgQrCanceled": "已在手机端取消登录",
+  "msgQrExpired": "二维码已过期，请刷新重试"
 }

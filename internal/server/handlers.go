@@ -32,6 +32,10 @@ type Server struct {
 	Keys                *authcrypto.KeyManager
 	Issuer              string
 	LoginTpl            *template.Template
+	OAuthBindTpl        *template.Template
+	OAuthResultTpl      *template.Template
+	WeChat              WeChatClient
+	Alipay              AlipayClient
 	LegacyAdminVerifier func(ctx context.Context, token string) (string, bool)
 
 	adminCacheMu sync.Mutex
@@ -44,6 +48,8 @@ type loginPageData struct {
 	BrandColor        template.CSS
 	BrandGrad         template.CSS
 	AllowRegister     bool
+	WeChatEnabled     bool
+	AlipayEnabled     bool
 	FooterLinks       []store.FooterLink
 	ClientIDJSON      template.JS
 	RedirectURIJSON   template.JS
@@ -62,11 +68,32 @@ func New(st *store.Store, km *authcrypto.KeyManager, issuer string) (*Server, er
 	if err != nil {
 		return nil, err
 	}
+	bindBytes, err := web.Assets.ReadFile("templates/oauth_bind.html")
+	if err != nil {
+		return nil, err
+	}
+	bindTpl, err := template.New("oauth_bind.html").Parse(string(bindBytes))
+	if err != nil {
+		return nil, err
+	}
+	resBytes, err := web.Assets.ReadFile("templates/oauth_result.html")
+	if err != nil {
+		return nil, err
+	}
+	resTpl, err := template.New("oauth_result.html").Parse(string(resBytes))
+	if err != nil {
+		return nil, err
+	}
+	cleanIssuer := strings.TrimRight(issuer, "/")
 	return &Server{
-		Store:    st,
-		Keys:     km,
-		Issuer:   strings.TrimRight(issuer, "/"),
-		LoginTpl: tpl,
+		Store:          st,
+		Keys:           km,
+		Issuer:         cleanIssuer,
+		LoginTpl:       tpl,
+		OAuthBindTpl:   bindTpl,
+		OAuthResultTpl: resTpl,
+		WeChat:         NewWeChatClientFromEnv(),
+		Alipay:         NewAlipayClientFromEnv(cleanIssuer),
 	}, nil
 }
 
@@ -86,7 +113,24 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("/auth/delete-account", s.handleDeleteAccount)
 	mux.HandleFunc("/auth/logout", s.handleLogout)
 	mux.HandleFunc("/auth/sdk/fwpt-auth-sdk.js", s.handleSDK)
+	mux.HandleFunc("/auth/sdk/fwpt-qr.js", s.handleQRScript)
 	mux.HandleFunc("/auth/locales/", s.handleLocaleJSON)
+	mux.HandleFunc("/auth/wechat/login", s.handleWeChatLogin)
+	mux.HandleFunc("/auth/wechat/bind", s.handleWeChatBind)
+	mux.HandleFunc("/auth/wechat/register", s.handleWeChatRegister)
+	mux.HandleFunc("/auth/wechat/binding", s.handleWeChatBinding)
+	mux.HandleFunc("/auth/wechat/qr/create", s.handleWeChatQRCreate)
+	mux.HandleFunc("/auth/wechat/qr/status", s.handleWeChatQRStatus)
+	mux.HandleFunc("/auth/wechat/qr/scan", s.handleWeChatQRScan)
+	mux.HandleFunc("/auth/wechat/qr/confirm", s.handleWeChatQRConfirm)
+	mux.HandleFunc("/auth/alipay/binding", s.handleAlipayBinding)
+	mux.HandleFunc("/auth/alipay/qr/create", s.handleAlipayQRCreate)
+	mux.HandleFunc("/auth/alipay/qr/go", s.handleAlipayQRGo)
+	mux.HandleFunc("/auth/alipay/qr/status", s.handleAlipayQRStatus)
+	mux.HandleFunc("/auth/alipay/callback", s.handleAlipayCallback)
+	mux.HandleFunc("/auth/oauth/bindings", s.handleOAuthBindings)
+	mux.HandleFunc("/auth/oauth/binding", s.handleOAuthUnbind)
+	mux.HandleFunc("/auth/oauth/complete-bind", s.handleOAuthCompleteBind)
 	mux.HandleFunc("/auth/admin/users", s.handleAdminUsers)
 	mux.HandleFunc("/auth/admin/users/detail", s.handleAdminUserDetail)
 	mux.HandleFunc("/auth/admin/users/batch", s.handleAdminUsersBatch)
@@ -103,7 +147,9 @@ func (s *Server) Routes() http.Handler {
 
 func isCORSRoute(path string) bool {
 	switch path {
-	case "/auth/token", "/auth/userinfo", "/auth/profile", "/auth/change-password", "/auth/delete-account", "/auth/health", "/auth/clients":
+	case "/auth/token", "/auth/userinfo", "/auth/profile", "/auth/change-password", "/auth/delete-account", "/auth/health", "/auth/clients",
+		"/auth/wechat/login", "/auth/wechat/bind", "/auth/wechat/register", "/auth/wechat/binding",
+		"/auth/alipay/binding", "/auth/oauth/bindings", "/auth/oauth/binding":
 		return true
 	}
 	return strings.HasPrefix(path, "/auth/.well-known/") || strings.HasPrefix(path, "/auth/admin/")
@@ -163,7 +209,7 @@ func withCORS(next http.Handler) http.Handler {
 			if origin != "" && isAllowedCORSOrigin(origin) {
 				w.Header().Set("Access-Control-Allow-Origin", origin)
 				w.Header().Add("Vary", "Origin")
-				w.Header().Set("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+				w.Header().Set("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS")
 				w.Header().Set("Access-Control-Allow-Headers", "Authorization, Content-Type")
 				w.Header().Set("Access-Control-Max-Age", "600")
 				if r.Method == http.MethodOptions {
@@ -188,11 +234,13 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"status":  "UP",
-		"service": "fwpt-auth-center",
-		"issuer":  s.Issuer,
-		"kid":     s.Keys.Kid,
-		"redis":   s.Store.HasRedis(ctx),
+		"status":            "UP",
+		"service":           "fwpt-auth-center",
+		"issuer":            s.Issuer,
+		"kid":               s.Keys.Kid,
+		"redis":             s.Store.HasRedis(ctx),
+		"wechat_mp_enabled": s.WeChatEnabled(),
+		"alipay_enabled":    s.AlipayEnabled(),
 	})
 }
 
@@ -242,6 +290,18 @@ func (s *Server) handleSDK(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "application/javascript; charset=utf-8")
 	w.Header().Set("Cache-Control", "public, max-age=3600")
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(js)
+}
+
+func (s *Server) handleQRScript(w http.ResponseWriter, r *http.Request) {
+	js, err := web.Assets.ReadFile("static/fwpt-qr.js")
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	w.Header().Set("Content-Type", "application/javascript; charset=utf-8")
+	w.Header().Set("Cache-Control", "public, max-age=86400")
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write(js)
 }
@@ -334,6 +394,8 @@ func (s *Server) handleAuthorize(w http.ResponseWriter, r *http.Request) {
 		BrandColor:        safeCSSColor(client.TemplateConfig.BrandColor, "#1D5CE0"),
 		BrandGrad:         safeCSSGradient(client.TemplateConfig.BrandGrad, "linear-gradient(135deg,#1747B8 0%,#1D5CE0 55%,#2563EB 100%)"),
 		AllowRegister:     client.TemplateConfig.AllowRegister,
+		WeChatEnabled:     s.WeChatEnabled(),
+		AlipayEnabled:     s.AlipayEnabled(),
 		FooterLinks:       client.TemplateConfig.FooterLinks,
 		ClientIDJSON:      mustJS(client.ClientID),
 		RedirectURIJSON:   mustJS(redirectURI),

@@ -91,10 +91,12 @@ type Store struct {
 	db  *sql.DB
 	rdb *redis.Client
 
-	mu         sync.RWMutex
-	memClients map[string]*ClientApp
-	memCodes   map[string]AuthCodeEntry
-	memFailCnt map[string]failEntry
+	mu             sync.RWMutex
+	memClients     map[string]*ClientApp
+	memCodes       map[string]AuthCodeEntry
+	memFailCnt     map[string]failEntry
+	memBindTickets map[string]OAuthBindTicket
+	memQRSessions  map[string]OAuthQRSession
 }
 
 type failEntry struct {
@@ -139,11 +141,13 @@ func New(mysqlDSN, redisAddr, redisPass string) (*Store, error) {
 	}
 
 	s := &Store{
-		db:         db,
-		rdb:        rdb,
-		memClients: make(map[string]*ClientApp),
-		memCodes:   make(map[string]AuthCodeEntry),
-		memFailCnt: make(map[string]failEntry),
+		db:             db,
+		rdb:            rdb,
+		memClients:     make(map[string]*ClientApp),
+		memCodes:       make(map[string]AuthCodeEntry),
+		memFailCnt:     make(map[string]failEntry),
+		memBindTickets: make(map[string]OAuthBindTicket),
+		memQRSessions:  make(map[string]OAuthQRSession),
 	}
 	if err := s.ensureSchema(); err != nil {
 		return nil, err
@@ -163,10 +167,12 @@ func NewWithDB(db *sql.DB) (*Store, error) {
 		return nil, errors.New("db is required")
 	}
 	s := &Store{
-		db:         db,
-		memClients: make(map[string]*ClientApp),
-		memCodes:   make(map[string]AuthCodeEntry),
-		memFailCnt: make(map[string]failEntry),
+		db:             db,
+		memClients:     make(map[string]*ClientApp),
+		memCodes:       make(map[string]AuthCodeEntry),
+		memFailCnt:     make(map[string]failEntry),
+		memBindTickets: make(map[string]OAuthBindTicket),
+		memQRSessions:  make(map[string]OAuthQRSession),
 	}
 	if err := s.seedPresetClients(); err != nil {
 		return nil, err
@@ -270,6 +276,21 @@ func (s *Store) ensureSchema() error {
 			detail VARCHAR(500) NOT NULL DEFAULT '',
 			created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
 			KEY idx_auth_audit_user_time (user_id, created_at)
+		) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+
+		`CREATE TABLE IF NOT EXISTS auth_oauth_binding (
+			id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+			user_id VARCHAR(64) NOT NULL,
+			provider VARCHAR(32) NOT NULL,
+			openid VARCHAR(128) NOT NULL,
+			unionid VARCHAR(128) NULL,
+			nickname VARCHAR(128) NOT NULL DEFAULT '',
+			avatar_url VARCHAR(512) NOT NULL DEFAULT '',
+			created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+			updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+			UNIQUE KEY uk_oauth_provider_openid (provider, openid),
+			UNIQUE KEY uk_oauth_user_provider (user_id, provider),
+			KEY idx_oauth_unionid (provider, unionid)
 		) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
 	}
 	for _, stmt := range stmts {
@@ -1399,6 +1420,12 @@ func (s *Store) DeleteAccount(ctx context.Context, uid, password, ip string) err
 	if _, err := tx.ExecContext(ctx,
 		`UPDATE auth_credential SET identifier = CONCAT(LEFT(identifier, 96), ?), secret_hash = '' WHERE user_id = ?`,
 		suffix, uid,
+	); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx,
+		`DELETE FROM auth_oauth_binding WHERE user_id = ?`,
+		uid,
 	); err != nil {
 		return err
 	}

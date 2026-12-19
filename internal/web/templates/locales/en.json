@@ -34,5 +34,17 @@
   "msgRateLimited": "Too many attempts. Please try again in 5 minutes.",
   "msgSessionExpired": "Page session expired. Please refresh and try again.",
   "msgUserExists": "This username, phone number, or email is already registered.",
-  "msgRegisterDisabled": "Self-registration is not enabled for this application."
+  "msgRegisterDisabled": "Self-registration is not enabled for this application.",
+  "tabWeChat": "WeChat QR",
+  "tabAlipay": "Alipay QR",
+  "btnQrRefresh": "Refresh QR",
+  "msgQrLoading": "Generating secure QR code...",
+  "msgQrWeChatWait": "Scan with WeChat to sign in",
+  "hintQrWeChat": "Confirm on your phone via WeChat Mini Program. First-time users can bind an existing OneID or create a new one.",
+  "msgQrAlipayWait": "Scan with Alipay to sign in",
+  "hintQrAlipay": "Scan with the Alipay app and approve sign-in. First-time users can link 1-to-1 with an existing OneID or create a new one.",
+  "linkAlipayDirect": "Or open Alipay web sign-in directly →",
+  "msgQrScanned": "✓ Scanned — please confirm on your phone",
+  "msgQrCanceled": "Sign-in canceled on phone",
+  "msgQrExpired": "QR code expired — click to refresh"
 }

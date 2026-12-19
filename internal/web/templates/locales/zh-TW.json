@@ -34,5 +34,17 @@
   "msgRateLimited": "嘗試次數過多，請 5 分鐘後再試",
   "msgSessionExpired": "頁面工作階段已過期，請重新整理後再試",
   "msgUserExists": "該使用者名稱、手機號碼或電子郵件已被註冊",
-  "msgRegisterDisabled": "目前應用程式未開放自主註冊"
+  "msgRegisterDisabled": "目前應用程式未開放自主註冊",
+  "tabWeChat": "微信掃碼",
+  "tabAlipay": "支付寶掃碼",
+  "btnQrRefresh": "重新整理二維碼",
+  "msgQrLoading": "正在產生安全二維碼...",
+  "msgQrWeChatWait": "請使用微信「掃一掃」登入",
+  "hintQrWeChat": "掃碼後將在微信小程式中確認身分；首次使用可一鍵綁定現有 OneID 或建立新通行證。",
+  "msgQrAlipayWait": "請使用支付寶「掃一掃」登入",
+  "hintQrAlipay": "開啟手機支付寶掃一掃並點擊確認授權；首次使用支援與 OneID 通行證一對一綁定。",
+  "linkAlipayDirect": "或直接開啟支付寶網頁登入 →",
+  "msgQrScanned": "✓ 已掃碼，請在手機端確認登入",
+  "msgQrCanceled": "已在手機端取消登入",
+  "msgQrExpired": "二維碼已過期，請重新整理重試"
 }
