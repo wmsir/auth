@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"html/template"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -206,11 +207,24 @@ func isAllowedCORSOrigin(origin string) bool {
 	return false
 }
 
+func isAllowedAdminCORSOrigin(origin string) bool {
+	o := strings.ToLower(strings.TrimSpace(origin))
+	return o == "https://fwpt.cn" || o == "https://www.fwpt.cn"
+}
+
 func withCORS(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if isCORSRoute(r.URL.Path) {
 			origin := strings.TrimSpace(r.Header.Get("Origin"))
-			if origin != "" && isAllowedCORSOrigin(origin) {
+			allowed := false
+			if origin != "" {
+				if strings.HasPrefix(r.URL.Path, "/auth/admin/") {
+					allowed = isAllowedAdminCORSOrigin(origin)
+				} else {
+					allowed = isAllowedCORSOrigin(origin)
+				}
+			}
+			if allowed {
 				w.Header().Set("Access-Control-Allow-Origin", origin)
 				w.Header().Add("Vary", "Origin")
 				w.Header().Set("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS")
@@ -1013,12 +1027,35 @@ func isHTTPS(r *http.Request) bool {
 	return r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https")
 }
 
-func clientIP(r *http.Request) string {
-	if rip := strings.TrimSpace(r.Header.Get("X-Real-IP")); rip != "" {
-		return rip
+func isTrustedProxyPeer(remoteAddr string) bool {
+	host := strings.TrimSpace(remoteAddr)
+	if h, _, err := net.SplitHostPort(host); err == nil {
+		host = h
 	}
-	if xff := strings.TrimSpace(r.Header.Get("X-Forwarded-For")); xff != "" {
-		return strings.TrimSpace(strings.Split(xff, ",")[0])
+	if host == "" {
+		return true // httptest / unit test requests without RemoteAddr
+	}
+	ip := net.ParseIP(host)
+	if ip == nil {
+		return false
+	}
+	if ip.IsLoopback() || ip.IsPrivate() {
+		return true
+	}
+	return host == "101.35.100.169" || host == "39.97.158.22"
+}
+
+func clientIP(r *http.Request) string {
+	if isTrustedProxyPeer(r.RemoteAddr) {
+		if rip := strings.TrimSpace(r.Header.Get("X-Real-IP")); rip != "" {
+			return rip
+		}
+		if xff := strings.TrimSpace(r.Header.Get("X-Forwarded-For")); xff != "" {
+			return strings.TrimSpace(strings.Split(xff, ",")[0])
+		}
+	}
+	if h, _, err := net.SplitHostPort(strings.TrimSpace(r.RemoteAddr)); err == nil && h != "" {
+		return h
 	}
 	return r.RemoteAddr
 }

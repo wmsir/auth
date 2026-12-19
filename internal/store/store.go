@@ -1343,6 +1343,13 @@ func (s *Store) UpdateProfile(ctx context.Context, uid, displayName, email, phon
 	if len([]rune(dname)) > 64 {
 		return nil, errors.New("显示名称不能超过 64 个字符")
 	}
+	// 严禁普通用户将显示名称篡改为保留管理员标识，防止跨服务名称冒用
+	if !strings.EqualFold(u.Role, "ADMIN") && !strings.EqualFold(u.Role, "SUPER_ADMIN") && !strings.EqualFold(u.Role, "ROOT") {
+		switch strings.ToLower(dname) {
+		case "admin", "administrator", "root", "system", "superadmin", "super_admin", "superuser", "管理员", "超级管理员", "系统管理员":
+			return nil, errors.New("该显示名称为系统保留称谓，请更换其他名称")
+		}
+	}
 	em := strings.TrimSpace(email)
 	ph := strings.TrimSpace(phone)
 

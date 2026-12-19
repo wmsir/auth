@@ -1433,8 +1433,10 @@ func (s *Server) handlePortalQRCreate(w http.ResponseWriter, r *http.Request) {
 	}
 
 	safeReturn := "/"
-	if u := strings.TrimSpace(req.RedirectURI); strings.HasPrefix(u, "/") && !strings.HasPrefix(u, "//") {
-		safeReturn = u
+	if u := strings.TrimSpace(req.RedirectURI); strings.HasPrefix(u, "/") && !strings.HasPrefix(u, "//") && !strings.ContainsAny(u, "\\\r\n\x00") {
+		if parsed, perr := url.Parse(u); perr == nil && parsed.Scheme == "" && parsed.Host == "" {
+			safeReturn = u
+		}
 	}
 
 	ticket, err := authcrypto.RandomURLSafe(18)

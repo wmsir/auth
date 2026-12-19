@@ -378,7 +378,7 @@ func NewAlipayClientFromEnv(issuer string) *HTTPAlipayClient {
 }
 
 func (c *HTTPAlipayClient) Enabled() bool {
-	return c != nil && c.appID != "" && c.privKey != nil
+	return c != nil && c.appID != "" && c.privKey != nil && c.alipayPub != nil
 }
 
 func (c *HTTPAlipayClient) AppID() string {
@@ -489,10 +489,10 @@ func ExtractAlipayResponseSegment(raw []byte, nodeKey string) (string, error) {
 	return "", errors.New("unterminated JSON object")
 }
 
-// VerifyAlipayResponseSignature verifies an Alipay OpenAPI RSA2 response signature.
+// VerifyAlipayResponseSignature verifies an Alipay OpenAPI RSA2 response signature (fail-closed).
 func VerifyAlipayResponseSignature(raw []byte, nodeKey, sigB64 string, pubKey *rsa.PublicKey) error {
 	if pubKey == nil {
-		return nil
+		return errors.New("missing alipay public key")
 	}
 	if strings.TrimSpace(sigB64) == "" {
 		return errors.New("missing alipay response signature")
@@ -588,10 +588,8 @@ func (c *HTTPAlipayClient) ExchangeAuthCode(ctx context.Context, authCode string
 	if env.ErrResp.Code != "" {
 		return nil, fmt.Errorf("支付宝授权失败: %s", nonEmpty(env.ErrResp.SubMsg, env.ErrResp.Msg))
 	}
-	if c.alipayPub != nil {
-		if vErr := VerifyAlipayResponseSignature(raw, "alipay_system_oauth_token_response", env.Sign, c.alipayPub); vErr != nil {
-			return nil, errors.New("支付宝返回验签失败")
-		}
+	if vErr := VerifyAlipayResponseSignature(raw, "alipay_system_oauth_token_response", env.Sign, c.alipayPub); vErr != nil {
+		return nil, errors.New("支付宝返回验签失败")
 	}
 	if env.Resp.Code != "" && env.Resp.Code != "10000" {
 		return nil, fmt.Errorf("支付宝授权失败: %s", nonEmpty(env.Resp.SubMsg, env.Resp.Msg))
@@ -616,10 +614,13 @@ func (c *HTTPAlipayClient) ExchangeAuthCode(ctx context.Context, authCode string
 					NickName string `json:"nick_name"`
 					Avatar   string `json:"avatar"`
 				} `json:"alipay_user_info_share_response"`
+				Sign string `json:"sign"`
 			}
 			if json.Unmarshal(uRaw, &uEnv) == nil && (uEnv.Resp.Code == "" || uEnv.Resp.Code == "10000") {
-				ident.Nickname = strings.TrimSpace(uEnv.Resp.NickName)
-				ident.AvatarURL = strings.TrimSpace(uEnv.Resp.Avatar)
+				if VerifyAlipayResponseSignature(uRaw, "alipay_user_info_share_response", uEnv.Sign, c.alipayPub) == nil {
+					ident.Nickname = strings.TrimSpace(uEnv.Resp.NickName)
+					ident.AvatarURL = strings.TrimSpace(uEnv.Resp.Avatar)
+				}
 			}
 		}
 	}
