@@ -544,9 +544,8 @@ func TestWebsiteWeChatAndAlipayQRLoginFlows(t *testing.T) {
 		Ticket string `json:"ticket"`
 	}
 	_ = json.Unmarshal(pWxRec.Body.Bytes(), &pWxQR)
-	pWxConfBody, _ := json.Marshal(map[string]any{"ticket": pWxQR.Ticket, "action": "confirm"})
+	pWxConfBody, _ := json.Marshal(map[string]any{"ticket": pWxQR.Ticket, "action": "confirm", "code": "wx_code_qr"})
 	pWxConfReq := httptest.NewRequest(http.MethodPost, "/auth/wechat/qr/confirm", bytes.NewReader(pWxConfBody))
-	pWxConfReq.Header.Set("Authorization", "Bearer "+wxTok)
 	pWxConfRec := httptest.NewRecorder()
 	handler.ServeHTTP(pWxConfRec, pWxConfReq)
 	if pWxConfRec.Code != http.StatusOK {
