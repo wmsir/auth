@@ -128,6 +128,9 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("/auth/alipay/qr/go", s.handleAlipayQRGo)
 	mux.HandleFunc("/auth/alipay/qr/status", s.handleAlipayQRStatus)
 	mux.HandleFunc("/auth/alipay/callback", s.handleAlipayCallback)
+	mux.HandleFunc("/auth/oauth/providers", s.handleOAuthProviders)
+	mux.HandleFunc("/auth/portal/qr/create", s.handlePortalQRCreate)
+	mux.HandleFunc("/auth/portal/qr/status", s.handlePortalQRStatus)
 	mux.HandleFunc("/auth/oauth/bindings", s.handleOAuthBindings)
 	mux.HandleFunc("/auth/oauth/binding", s.handleOAuthUnbind)
 	mux.HandleFunc("/auth/oauth/complete-bind", s.handleOAuthCompleteBind)
@@ -149,7 +152,8 @@ func isCORSRoute(path string) bool {
 	switch path {
 	case "/auth/token", "/auth/userinfo", "/auth/profile", "/auth/change-password", "/auth/delete-account", "/auth/health", "/auth/clients",
 		"/auth/wechat/login", "/auth/wechat/bind", "/auth/wechat/register", "/auth/wechat/binding",
-		"/auth/alipay/binding", "/auth/oauth/bindings", "/auth/oauth/binding":
+		"/auth/alipay/binding", "/auth/oauth/bindings", "/auth/oauth/binding",
+		"/auth/oauth/providers", "/auth/portal/qr/create", "/auth/portal/qr/status":
 		return true
 	}
 	return strings.HasPrefix(path, "/auth/.well-known/") || strings.HasPrefix(path, "/auth/admin/")

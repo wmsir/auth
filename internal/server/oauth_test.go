@@ -492,4 +492,69 @@ func TestWebsiteWeChatAndAlipayQRLoginFlows(t *testing.T) {
 	if aliPollDone2.Code != http.StatusOK || !strings.Contains(aliPollDone2.Body.String(), `"redirect_to"`) {
 		t.Fatalf("second alipay qr confirmed poll failed: %d %s", aliPollDone2.Code, aliPollDone2.Body.String())
 	}
+
+	// 3. Direct Portal QR Login (fwpt.cn homepage / product modal without OIDC authorize_id)
+	provRec := httptest.NewRecorder()
+	handler.ServeHTTP(provRec, httptest.NewRequest(http.MethodGet, "/auth/oauth/providers", nil))
+	if provRec.Code != http.StatusOK || !strings.Contains(provRec.Body.String(), `"wechat_mp_enabled":true`) || !strings.Contains(provRec.Body.String(), `"alipay_enabled":true`) {
+		t.Fatalf("providers endpoint failed: %d %s", provRec.Code, provRec.Body.String())
+	}
+
+	pAliBody := []byte(`{"provider":"alipay","client_id":"fwpt-portal","redirect_uri":"/"}`)
+	pAliRec := httptest.NewRecorder()
+	handler.ServeHTTP(pAliRec, httptest.NewRequest(http.MethodPost, "/auth/portal/qr/create", bytes.NewReader(pAliBody)))
+	if pAliRec.Code != http.StatusOK {
+		t.Fatalf("portal alipay qr create failed: %d %s", pAliRec.Code, pAliRec.Body.String())
+	}
+	var pAliQR struct {
+		Ticket    string `json:"ticket"`
+		QRContent string `json:"qr_content"`
+		DirectURL string `json:"direct_url"`
+	}
+	_ = json.Unmarshal(pAliRec.Body.Bytes(), &pAliQR)
+	if pAliQR.Ticket == "" || !strings.Contains(pAliQR.QRContent, "/alipay/qr/go?t=") || pAliQR.DirectURL == "" {
+		t.Fatalf("invalid portal alipay qr resp: %+v", pAliQR)
+	}
+	// Phone confirms via Alipay callback -> browser poll returns direct OneID JWT + user!
+	pCbRec := httptest.NewRecorder()
+	handler.ServeHTTP(pCbRec, httptest.NewRequest(http.MethodGet, "/auth/alipay/callback?auth_code=ali_auth_code_2&state=qr_"+url.QueryEscape(pAliQR.Ticket), nil))
+	if pCbRec.Code != http.StatusOK {
+		t.Fatalf("portal alipay callback failed: %d %s", pCbRec.Code, pCbRec.Body.String())
+	}
+	pPollRec := httptest.NewRecorder()
+	handler.ServeHTTP(pPollRec, httptest.NewRequest(http.MethodGet, "/auth/portal/qr/status?provider=alipay&ticket="+url.QueryEscape(pAliQR.Ticket), nil))
+	if pPollRec.Code != http.StatusOK || !strings.Contains(pPollRec.Body.String(), `"access_token"`) || !strings.Contains(pPollRec.Body.String(), `"status":"confirmed"`) {
+		t.Fatalf("portal alipay poll failed: %d %s", pPollRec.Code, pPollRec.Body.String())
+	}
+	// Re-poll after consume must be expired (one-time)
+	pPollAgain := httptest.NewRecorder()
+	handler.ServeHTTP(pPollAgain, httptest.NewRequest(http.MethodGet, "/auth/portal/qr/status?provider=alipay&ticket="+url.QueryEscape(pAliQR.Ticket), nil))
+	if !strings.Contains(pPollAgain.Body.String(), `"status":"expired"`) {
+		t.Fatalf("expected portal alipay ticket expired after consume, got %s", pPollAgain.Body.String())
+	}
+
+	// Portal WeChat MP QR create -> scan/confirm -> poll returns direct OneID JWT!
+	pWxBody := []byte(`{"provider":"wechat_mp","client_id":"fwpt-portal"}`)
+	pWxRec := httptest.NewRecorder()
+	handler.ServeHTTP(pWxRec, httptest.NewRequest(http.MethodPost, "/auth/portal/qr/create", bytes.NewReader(pWxBody)))
+	if pWxRec.Code != http.StatusOK || !strings.Contains(pWxRec.Body.String(), `"qr_image_data_url"`) {
+		t.Fatalf("portal wechat qr create failed: %d %s", pWxRec.Code, pWxRec.Body.String())
+	}
+	var pWxQR struct {
+		Ticket string `json:"ticket"`
+	}
+	_ = json.Unmarshal(pWxRec.Body.Bytes(), &pWxQR)
+	pWxConfBody, _ := json.Marshal(map[string]any{"ticket": pWxQR.Ticket, "action": "confirm"})
+	pWxConfReq := httptest.NewRequest(http.MethodPost, "/auth/wechat/qr/confirm", bytes.NewReader(pWxConfBody))
+	pWxConfReq.Header.Set("Authorization", "Bearer "+wxTok)
+	pWxConfRec := httptest.NewRecorder()
+	handler.ServeHTTP(pWxConfRec, pWxConfReq)
+	if pWxConfRec.Code != http.StatusOK {
+		t.Fatalf("portal wechat qr confirm failed: %d %s", pWxConfRec.Code, pWxConfRec.Body.String())
+	}
+	pWxPollRec := httptest.NewRecorder()
+	handler.ServeHTTP(pWxPollRec, httptest.NewRequest(http.MethodGet, "/auth/portal/qr/status?provider=wechat_mp&ticket="+url.QueryEscape(pWxQR.Ticket), nil))
+	if pWxPollRec.Code != http.StatusOK || !strings.Contains(pWxPollRec.Body.String(), `"access_token"`) {
+		t.Fatalf("portal wechat poll failed: %d %s", pWxPollRec.Code, pWxPollRec.Body.String())
+	}
 }

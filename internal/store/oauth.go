@@ -62,20 +62,21 @@ const (
 )
 
 type OAuthQRSession struct {
-	Ticket        string    `json:"ticket"`
-	Provider      string    `json:"provider"`
-	ClientID      string    `json:"client_id"`
-	RedirectURI   string    `json:"redirect_uri"`
-	State         string    `json:"state"`
-	CodeChallenge string    `json:"code_challenge"`
-	Scope         string    `json:"scope"`
-	AppName       string    `json:"app_name"`
-	ClientIP      string    `json:"client_ip"`
-	Status        string    `json:"status"`
-	UserID        string    `json:"user_id,omitempty"`
-	DirectWebOnly bool      `json:"direct_web_only,omitempty"`
-	CreatedAt     time.Time `json:"created_at"`
-	ExpiresAt     time.Time `json:"expires_at"`
+	Ticket            string    `json:"ticket"`
+	Provider          string    `json:"provider"`
+	ClientID          string    `json:"client_id"`
+	RedirectURI       string    `json:"redirect_uri"`
+	State             string    `json:"state"`
+	CodeChallenge     string    `json:"code_challenge"`
+	Scope             string    `json:"scope"`
+	AppName           string    `json:"app_name"`
+	ClientIP          string    `json:"client_ip"`
+	Status            string    `json:"status"`
+	UserID            string    `json:"user_id,omitempty"`
+	DirectWebOnly     bool      `json:"direct_web_only,omitempty"`
+	DirectPortalToken bool      `json:"direct_portal_token,omitempty"`
+	CreatedAt         time.Time `json:"created_at"`
+	ExpiresAt         time.Time `json:"expires_at"`
 }
 
 func IsValidOAuthProvider(provider string) bool {

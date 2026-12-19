@@ -1175,6 +1175,26 @@ func (s *Server) handleAlipayCallback(w http.ResponseWriter, r *http.Request) {
 			SameSite: http.SameSiteLaxMode,
 			MaxAge:   7 * 86400,
 		})
+		if sess.DirectPortalToken {
+			jti, _ := authcrypto.RandomURLSafe(12)
+			var legacyID int64
+			if user.LegacyOneID != nil {
+				legacyID = *user.LegacyOneID
+			}
+			accessTok, tErr := s.Keys.SignAccessToken(user.ID, sess.ClientID, sid, jti, user.DisplayName, user.Email, user.Role, 7*24*time.Hour, legacyID)
+			if tErr != nil {
+				s.renderOAuthResult(w, http.StatusInternalServerError, oauthResultPageData{Title: "签发通行证失败", Subtitle: "请返回重试", IsError: true})
+				return
+			}
+			s.Store.RecordAudit(r.Context(), user.ID, sess.ClientID, "OAUTH_PORTAL_LOGIN", clientIP(r), "SUCCESS", "provider=alipay_web")
+			dest := nonEmpty(sess.RedirectURI, "/")
+			sep := "?"
+			if strings.Contains(dest, "?") {
+				sep = "&"
+			}
+			http.Redirect(w, r, dest+sep+"sso_token="+url.QueryEscape(accessTok), http.StatusFound)
+			return
+		}
 		scope := nonEmpty(sess.Scope, "openid profile")
 		redir, err := s.issueRedirectWithCode(r.Context(), user.ID, sess.ClientID, sess.RedirectURI, sess.CodeChallenge, scope, sess.State, sid)
 		if err != nil {
@@ -1349,4 +1369,225 @@ func (s *Server) handleOAuthCompleteBind(w http.ResponseWriter, r *http.Request)
 		CodeChallenge: ticket.CodeChallenge,
 		Scope:         ticket.Scope,
 	})
+}
+
+// ============================================================================
+// 5. Direct Portal QR Login (fwpt.cn Homepage & Product Download Modals)
+// ============================================================================
+
+func (s *Server) handleOAuthProviders(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"code": 405, "error": "method_not_allowed", "message": "method not allowed"})
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, http.StatusOK, map[string]any{
+		"code":              0,
+		"wechat_mp_enabled": s.WeChatEnabled(),
+		"alipay_enabled":    s.AlipayEnabled(),
+		"alipay_callback":   s.Issuer + "/alipay/callback",
+	})
+}
+
+func (s *Server) handlePortalQRCreate(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"code": 405, "error": "method_not_allowed", "message": "method not allowed"})
+		return
+	}
+	var req struct {
+		Provider    string `json:"provider"`
+		ClientID    string `json:"client_id"`
+		RedirectURI string `json:"redirect_uri"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16*1024)).Decode(&req); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"code": 400, "error": "invalid_request", "message": "请求格式错误"})
+		return
+	}
+	provider := strings.ToLower(strings.TrimSpace(req.Provider))
+	if provider == "wechat" {
+		provider = store.ProviderWeChatMP
+	}
+	if !store.IsValidOAuthProvider(provider) {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"code": 400, "error": "invalid_provider", "message": "仅支持 wechat_mp 或 alipay 扫码登录"})
+		return
+	}
+	if provider == store.ProviderWeChatMP && !s.WeChatEnabled() {
+		writeJSON(w, http.StatusNotImplemented, map[string]any{"code": 501, "error": "wechat_not_configured", "message": "微信小程序扫码登录尚未配置，请在后台完成微信小程序参数绑定"})
+		return
+	}
+	if provider == store.ProviderAlipay && !s.AlipayEnabled() {
+		writeJSON(w, http.StatusNotImplemented, map[string]any{"code": 501, "error": "alipay_not_configured", "message": "支付宝扫码登录尚未配置，请在后台完成支付宝开放平台参数绑定"})
+		return
+	}
+	cid := strings.TrimSpace(req.ClientID)
+	if cid == "" {
+		cid = "fwpt-portal"
+	}
+	client, err := s.Store.GetClient(cid)
+	if err != nil {
+		client, err = s.resolveOAuthClient(defaultWeChatClientID)
+		if err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"code": 400, "error": "invalid_client", "message": "无效的客户端标识"})
+			return
+		}
+	}
+
+	safeReturn := "/"
+	if u := strings.TrimSpace(req.RedirectURI); strings.HasPrefix(u, "/") && !strings.HasPrefix(u, "//") {
+		safeReturn = u
+	}
+
+	ticket, err := authcrypto.RandomURLSafe(18)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"code": 500, "error": "server_error", "message": "生成扫码票据失败"})
+		return
+	}
+	now := time.Now()
+	appName := nonEmpty(client.TemplateConfig.AppName, client.AppName)
+	ip := clientIP(r)
+	if err := s.Store.CreateOAuthQRSession(r.Context(), store.OAuthQRSession{
+		Ticket:            ticket,
+		Provider:          provider,
+		ClientID:          client.ClientID,
+		RedirectURI:       safeReturn,
+		Scope:             "openid profile",
+		AppName:           appName,
+		ClientIP:          ip,
+		Status:            store.QRStatusPending,
+		DirectPortalToken: true,
+		CreatedAt:         now,
+		ExpiresAt:         now.Add(oauthQRSessionTTL),
+	}); err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"code": 500, "error": "server_error", "message": "保存扫码会话失败"})
+		return
+	}
+
+	resp := map[string]any{
+		"code":       0,
+		"provider":   provider,
+		"ticket":     ticket,
+		"expires_in": int(oauthQRSessionTTL.Seconds()),
+	}
+	if provider == store.ProviderWeChatMP {
+		resp["qr_content"] = "rockvault://qr-login?t=" + ticket
+		if imgBytes, imgErr := s.WeChat.GetWxaCodeUnlimit(r.Context(), "t="+ticket, ""); imgErr == nil && len(imgBytes) > 0 {
+			resp["qr_image_data_url"] = "data:image/png;base64," + base64.StdEncoding.EncodeToString(imgBytes)
+		}
+	} else {
+		webTicket, _ := authcrypto.RandomURLSafe(18)
+		if webTicket != "" {
+			_ = s.Store.CreateOAuthQRSession(r.Context(), store.OAuthQRSession{
+				Ticket:            webTicket,
+				Provider:          store.ProviderAlipay,
+				ClientID:          client.ClientID,
+				RedirectURI:       safeReturn,
+				Scope:             "openid profile",
+				AppName:           appName,
+				ClientIP:          ip,
+				Status:            store.QRStatusPending,
+				DirectWebOnly:     true,
+				DirectPortalToken: true,
+				CreatedAt:         now,
+				ExpiresAt:         now.Add(5 * time.Minute),
+			})
+			resp["direct_url"] = s.Alipay.AuthorizeURL(s.Alipay.CallbackURI(), "web_"+webTicket)
+		}
+		resp["qr_content"] = s.Issuer + "/alipay/qr/go?t=" + url.QueryEscape(ticket)
+	}
+	writeJSON(w, http.StatusOK, resp)
+}
+
+func (s *Server) handlePortalQRStatus(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"code": 405, "error": "method_not_allowed", "message": "method not allowed"})
+		return
+	}
+	provider := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("provider")))
+	if provider == "wechat" {
+		provider = store.ProviderWeChatMP
+	}
+	ticket := strings.TrimSpace(r.URL.Query().Get("ticket"))
+	if !store.IsValidOAuthProvider(provider) || ticket == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"code": 400, "error": "invalid_request", "message": "缺少有效参数"})
+		return
+	}
+	sess, err := s.Store.GetOAuthQRSession(r.Context(), ticket)
+	if err != nil || sess.Provider != provider || sess.DirectWebOnly || !sess.DirectPortalToken {
+		writeJSON(w, http.StatusOK, map[string]any{"code": 0, "status": "expired"})
+		return
+	}
+	if sess.Status != store.QRStatusConfirmed {
+		writeJSON(w, http.StatusOK, map[string]any{"code": 0, "status": sess.Status})
+		return
+	}
+	consumed, err := s.Store.ConsumeConfirmedOAuthQRSession(r.Context(), ticket)
+	if err != nil {
+		writeJSON(w, http.StatusOK, map[string]any{"code": 0, "status": "expired"})
+		return
+	}
+	user, err := s.Store.GetUserByID(r.Context(), consumed.UserID)
+	if err != nil || user.Status != 1 {
+		writeJSON(w, http.StatusForbidden, map[string]any{"code": 403, "error": "account_disabled", "message": "账号不存在或已停用"})
+		return
+	}
+	client, err := s.Store.GetClient(consumed.ClientID)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"code": 400, "error": "invalid_client", "message": "无效的客户端标识"})
+		return
+	}
+	sid, err := s.Store.CreateSSOSession(r.Context(), user.ID, clientIP(r), r.UserAgent(), 7*24*time.Hour)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"code": 500, "error": "server_error", "message": "创建登录会话失败"})
+		return
+	}
+	http.SetCookie(w, &http.Cookie{
+		Name:     ssoCookieName,
+		Value:    sid,
+		Path:     "/auth",
+		HttpOnly: true,
+		Secure:   isHTTPS(r),
+		SameSite: http.SameSiteLaxMode,
+		MaxAge:   7 * 86400,
+	})
+	jti, _ := authcrypto.RandomURLSafe(12)
+	var legacyID int64
+	if user.LegacyOneID != nil {
+		legacyID = *user.LegacyOneID
+	}
+	accessTTL := 7 * 24 * time.Hour
+	accessTok, err := s.Keys.SignAccessToken(user.ID, client.ClientID, sid, jti, user.DisplayName, user.Email, user.Role, accessTTL, legacyID)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"code": 500, "error": "server_error", "message": "签发通行证失败"})
+		return
+	}
+	rt, _ := s.Store.IssueRefreshToken(r.Context(), "", user.ID, client.ClientID, sid, time.Duration(client.RefreshTTLSec)*time.Second)
+	s.Store.RecordAudit(r.Context(), user.ID, client.ClientID, "OAUTH_PORTAL_QR_LOGIN", clientIP(r), "SUCCESS", "provider="+provider)
+
+	uname := nonEmpty(user.Email, nonEmpty(user.Phone, nonEmpty(user.DisplayName, user.ID)))
+	userObj := map[string]any{
+		"id":       user.ID,
+		"sub":      user.ID,
+		"username": uname,
+		"realName": nonEmpty(user.DisplayName, uname),
+		"nickname": nonEmpty(user.DisplayName, uname),
+		"email":    user.Email,
+		"phone":    user.Phone,
+		"role":     user.Role,
+	}
+	if legacyID > 0 {
+		userObj["legacy_oneid_id"] = legacyID
+	}
+	resp := map[string]any{
+		"code":         0,
+		"status":       store.QRStatusConfirmed,
+		"token":        accessTok,
+		"access_token": accessTok,
+		"expires_in":   int(accessTTL.Seconds()),
+		"user":         userObj,
+	}
+	if rt != "" {
+		resp["refresh_token"] = rt
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, http.StatusOK, resp)
 }
