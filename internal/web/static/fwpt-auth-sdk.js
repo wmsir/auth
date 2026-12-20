@@ -204,9 +204,9 @@
         code_verifier: verifier
       })
     });
-    var data = await res.json();
-    if (!res.ok || !data.access_token) {
-      throw new Error(data.message || data.error_description || 'token exchange failed');
+    var data = await res.json().catch(function () { return {}; });
+    if (!res.ok || !data || !data.access_token) {
+      throw new Error((data && (data.message || data.error_description || data.error)) || 'token exchange failed');
     }
 
     memToken = data.access_token;
@@ -225,6 +225,14 @@
       }
     }
     return data;
+  }
+
+  function isDefinitiveAuthRejection(status, data) {
+    var err = (data && typeof data.error === 'string') ? data.error.toLowerCase() : '';
+    if (err === 'invalid_grant' || err === 'invalid_token' || err === 'invalid_client' || err === 'unauthorized_client') {
+      return true;
+    }
+    return status === 400 || status === 401 || status === 403;
   }
 
   async function getValidToken(opts) {
@@ -257,13 +265,15 @@
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ grant_type: 'refresh_token', client_id: cid, refresh_token: rt })
         });
-        var data = await res.json();
-        if (!res.ok || !data.access_token) {
-          memToken = null;
-          memIdToken = null;
-          memExpiresAt = 0;
-          memRefreshToken = null;
-          clearRefreshStorage();
+        var data = await res.json().catch(function () { return {}; });
+        if (!res.ok || !data || !data.access_token) {
+          if (isDefinitiveAuthRejection(res.status, data)) {
+            memToken = null;
+            memIdToken = null;
+            memExpiresAt = 0;
+            memRefreshToken = null;
+            clearRefreshStorage();
+          }
           return null;
         }
         memToken = data.access_token;
@@ -281,6 +291,9 @@
           }
         }
         return memToken;
+      } catch (e) {
+        // Keep refresh token intact across transient network failures.
+        return null;
       } finally {
         refreshPromise = null;
       }

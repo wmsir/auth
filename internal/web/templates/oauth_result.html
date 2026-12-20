@@ -2,8 +2,44 @@
 <html lang="zh-CN">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>{{.Title}} · FWPT OneID</title>
+  <script>
+    (function () {
+      var supported = { 'en': 1, 'zh-CN': 1, 'zh-TW': 1, 'de': 1, 'ja': 1, 'hi': 1, 'fr': 1, 'ru': 1, 'it': 1, 'pt': 1, 'ko': 1, 'es': 1, 'tr': 1, 'id': 1, 'nl': 1, 'ar': 1, 'vi': 1 };
+      function norm(raw) {
+        if (!raw) return 'en';
+        var s = String(raw).trim().replace(/_/g, '-');
+        if (supported[s]) return s;
+        var l = s.toLowerCase();
+        if (l === 'en' || l.indexOf('en-') === 0) return 'en';
+        if (l === 'zh' || l === 'zh-cn' || l === 'zh-sg' || l.indexOf('zh-hans') === 0) return 'zh-CN';
+        if (l === 'zh-tw' || l === 'zh-hk' || l === 'zh-mo' || l.indexOf('zh-hant') === 0) return 'zh-TW';
+        var base = l.split('-')[0];
+        return supported[base] ? base : 'en';
+      }
+      var loc = '';
+      try {
+        var qs = new URLSearchParams(window.location.search);
+        loc = qs.get('lang') || qs.get('locale') || '';
+      } catch (e) {}
+      if (!loc) {
+        try { loc = localStorage.getItem('fwpt_auth_locale_v1') || ''; } catch (e) {}
+      }
+      if (!loc) {
+        var langs = (navigator.languages && navigator.languages.length) ? navigator.languages : [navigator.language || 'en'];
+        for (var i = 0; i < langs.length; i++) {
+          if (!langs[i]) continue;
+          var n = norm(langs[i]);
+          if (n !== 'en' || String(langs[i]).toLowerCase().indexOf('en') === 0) { loc = n; break; }
+        }
+      }
+      loc = norm(loc || 'zh-CN');
+      window.__fwptInitLocale = loc;
+      document.documentElement.lang = loc;
+      document.documentElement.dir = loc === 'ar' ? 'rtl' : 'ltr';
+    })();
+  </script>
   <style>
     * { box-sizing: border-box; }
     body {
@@ -56,7 +92,36 @@
     h1 { margin: 0 0 10px; font-size: 20px; line-height: 1.35; }
     .sub { margin: 0; font-size: 14.5px; color: #334155; line-height: 1.55; }
     .detail { margin: 12px 0 0; font-size: 13px; color: #64748b; line-height: 1.6; }
-    .brand { margin-top: 22px; font-size: 12px; color: #94a3b8; }
+    .actions {
+      margin-top: 22px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .cta-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 100%;
+      padding: 11px 16px;
+      border-radius: 10px;
+      border: 0;
+      font-size: 14px;
+      font-weight: 600;
+      text-decoration: none;
+      cursor: pointer;
+      transition: filter 0.14s ease, transform 0.14s ease;
+    }
+    .cta-btn.primary {
+      background: linear-gradient(135deg, #1747B8 0%, #2563EB 100%);
+      color: #ffffff;
+    }
+    .cta-btn.secondary {
+      background: #f1f5f9;
+      color: #334155;
+    }
+    .cta-btn:hover { filter: brightness(1.03); }
+    .brand { margin-top: 20px; font-size: 12px; color: #94a3b8; }
   </style>
 </head>
 <body>
@@ -65,7 +130,46 @@
     <h1>{{.Title}}</h1>
     <p class="sub">{{.Subtitle}}</p>
     {{if .Detail}}<p class="detail">{{.Detail}}</p>{{end}}
-    <div class="brand">FWPT OneID 统一身份认证</div>
+    <div class="actions">
+      {{if .IsError}}
+      <button type="button" class="cta-btn primary" id="oauthRetryBtn" data-i18n="oauthResultRetry" onclick="retryOrReturnLogin()">返回登录重试</button>
+      <a class="cta-btn secondary" href="/" data-i18n="oauthResultHome">返回 FWPT 首页</a>
+      {{else}}
+      <a class="cta-btn secondary" href="/" data-i18n="oauthResultHome">返回 FWPT 首页</a>
+      {{end}}
+    </div>
+    <div class="brand" data-i18n="oauthResultBrand">FWPT OneID 统一身份认证</div>
   </main>
+  <script>
+    function retryOrReturnLogin() {
+      if (window.history && window.history.length > 1) {
+        window.history.back();
+        return;
+      }
+      window.location.href = '/';
+    }
+    (function loadOAuthResultLocale() {
+      var loc = window.__fwptInitLocale || 'zh-CN';
+      function apply(msgs) {
+        if (!msgs || typeof msgs !== 'object') return;
+        var nodes = document.querySelectorAll('[data-i18n]');
+        for (var i = 0; i < nodes.length; i++) {
+          var k = nodes[i].getAttribute('data-i18n');
+          if (msgs[k]) nodes[i].textContent = msgs[k];
+        }
+      }
+      try {
+        var cached = sessionStorage.getItem('fwpt_auth_i18n_' + loc);
+        if (cached) apply(JSON.parse(cached));
+      } catch (e) {}
+      fetch('/auth/locales/' + encodeURIComponent(loc) + '.json')
+        .then(function (r) { return r.ok ? r.json() : {}; })
+        .then(function (data) {
+          try { sessionStorage.setItem('fwpt_auth_i18n_' + loc, JSON.stringify(data || {})); } catch (e) {}
+          apply(data);
+        })
+        .catch(function () {});
+    })();
+  </script>
 </body>
 </html>
